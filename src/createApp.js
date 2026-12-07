@@ -455,6 +455,14 @@ export function createApp(options = {}) {
     res.sendFile(path.join(PUBLIC_DIR, 'admin.html'));
   });
 
+  // Global JSON error handler so 500 errors surface their cause cleanly
+  app.use((err, req, res, _next) => {
+    console.error('[server-error]', req.method, req.url, err);
+    res.status(500).json({
+      error: err?.message || 'Internal server error',
+    });
+  });
+
   // -------------------- HTTP + WebSocket Server --------------------
 
   const server = http.createServer(app);

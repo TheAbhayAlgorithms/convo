@@ -36,6 +36,7 @@ function createPostgresAdapter(connectionString) {
   const pool = new Pool({
     connectionString,
     max: 5,
+    connectionTimeoutMillis: 8000,
     ssl: isLocal ? false : { rejectUnauthorized: false },
   });
 
