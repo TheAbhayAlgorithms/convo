@@ -20,6 +20,7 @@ export function createJsonDatabase(dbPath) {
       reply_content: reply ? reply.content : null,
       reply_attachment_name: reply ? reply.attachment_name : null,
       reply_attachment_type: reply ? reply.attachment_type : null,
+      sender_avatar_updated_at: sender ? sender.avatar_updated_at || null : null,
     };
   };
 
@@ -76,6 +77,9 @@ export function createJsonDatabase(dbPath) {
             return state.sessions.find((s) => s.token_hash === args[0]);
           }
           if (sql.startsWith('SELECT user_id, display_name, is_active FROM users WHERE user_id = ?')) {
+            return state.users.find((u) => eqNoCase(u.user_id, args[0]));
+          }
+          if (sql.startsWith('SELECT avatar_data, avatar_mime FROM users WHERE user_id = ?')) {
             return state.users.find((u) => eqNoCase(u.user_id, args[0]));
           }
           if (sql.startsWith('SELECT user_id, display_name, pin_hash, pin_salt, is_active FROM users WHERE user_id = ?')) {
@@ -202,6 +206,7 @@ export function createJsonDatabase(dbPath) {
                 return {
                   user_id: gm.user_id,
                   display_name: u ? u.display_name : gm.user_id,
+                  avatar_updated_at: u ? u.avatar_updated_at || null : null,
                   role: gm.role || 'member',
                   status: gm.status,
                   created_at: gm.created_at,
@@ -307,6 +312,22 @@ export function createJsonDatabase(dbPath) {
               .slice(0, 100)
               .map((m) => ({ group_id: m.group_id, id: m.id }));
           }
+          if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ? AND m.deleted_at IS NULL')) {
+            const [groupId, pattern] = args;
+            const needle = String(pattern || '').replace(/%/g, '').toLowerCase();
+            return state.messages
+              .filter(
+                (m) =>
+                  m.group_id &&
+                  eqNoCase(m.group_id, groupId) &&
+                  !m.deleted_at &&
+                  (String(m.content || '').toLowerCase().includes(needle) ||
+                    String(m.attachment_name || '').toLowerCase().includes(needle))
+              )
+              .sort((a, b) => b.id - a.id)
+              .slice(0, 30)
+              .map((m) => hydrateMsg(state, m));
+          }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ? AND m.id > ?')) {
             const [groupId, afterId, limit] = args;
             return state.messages
@@ -329,6 +350,24 @@ export function createJsonDatabase(dbPath) {
               .filter((m) => m.group_id && eqNoCase(m.group_id, groupId))
               .sort((a, b) => b.id - a.id)
               .slice(0, limit)
+              .map((m) => hydrateMsg(state, m));
+          }
+          if (sql.includes('FROM messages m') && sql.includes('WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.deleted_at IS NULL')) {
+            const [u1, u2, , , pattern] = args;
+            const needle = String(pattern || '').replace(/%/g, '').toLowerCase();
+            return state.messages
+              .filter(
+                (m) =>
+                  !m.channel_id &&
+                  !m.group_id &&
+                  !m.deleted_at &&
+                  ((eqNoCase(m.sender_id, u1) && eqNoCase(m.recipient_id, u2)) ||
+                    (eqNoCase(m.sender_id, u2) && eqNoCase(m.recipient_id, u1))) &&
+                  (String(m.content || '').toLowerCase().includes(needle) ||
+                    String(m.attachment_name || '').toLowerCase().includes(needle))
+              )
+              .sort((a, b) => b.id - a.id)
+              .slice(0, 30)
               .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id > ?')) {
@@ -410,6 +449,17 @@ export function createJsonDatabase(dbPath) {
             });
             persist();
             return { changes: 1 };
+          }
+          if (sql.startsWith('UPDATE users SET avatar_data = ?, avatar_mime = ?, avatar_updated_at = ? WHERE user_id = ?')) {
+            const [avatar_data, avatar_mime, avatar_updated_at, user_id] = args;
+            const u = state.users.find((usr) => eqNoCase(usr.user_id, user_id));
+            if (u) {
+              u.avatar_data = avatar_data;
+              u.avatar_mime = avatar_mime;
+              u.avatar_updated_at = avatar_updated_at;
+              persist();
+            }
+            return { changes: u ? 1 : 0 };
           }
           if (sql.startsWith('UPDATE users SET last_seen_at = ? WHERE user_id = ?')) {
             const user = state.users.find((u) => eqNoCase(u.user_id, args[1]));

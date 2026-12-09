@@ -25,7 +25,7 @@ export async function GET(request, context) {
     }
 
     const memberRows = await db.all(
-      `SELECT gm.user_id, u.display_name, gm.role, gm.status, gm.created_at
+      `SELECT gm.user_id, u.display_name, u.avatar_updated_at, gm.role, gm.status, gm.created_at
        FROM group_members gm
        JOIN users u ON u.user_id = gm.user_id
        WHERE gm.group_id = ? AND gm.status IN ('accepted', 'pending')
@@ -43,6 +43,9 @@ export async function GET(request, context) {
       members: memberRows.map((m) => ({
         userId: m.user_id,
         displayName: m.display_name,
+        avatarUrl: m.avatar_updated_at
+          ? `/api/chat/profile/avatar/${encodeURIComponent(m.user_id)}?v=${encodeURIComponent(m.avatar_updated_at)}`
+          : null,
         role: m.role || 'member',
         status: m.status,
         joinedAt: m.created_at,

@@ -56,6 +56,9 @@ function createPostgresAdapter(connectionString) {
           );
 
           ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_code TEXT;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TEXT;
 
           CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY,
@@ -369,6 +372,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   if (!userCols.some((c) => c.name === 'pin_code')) {
     db.exec('ALTER TABLE users ADD COLUMN pin_code TEXT;');
+  }
+  if (!userCols.some((c) => c.name === 'avatar_data')) {
+    db.exec('ALTER TABLE users ADD COLUMN avatar_data TEXT;');
+    db.exec('ALTER TABLE users ADD COLUMN avatar_mime TEXT;');
+    db.exec('ALTER TABLE users ADD COLUMN avatar_updated_at TEXT;');
   }
 
   const msgCols = db.prepare('PRAGMA table_info(messages)').all();

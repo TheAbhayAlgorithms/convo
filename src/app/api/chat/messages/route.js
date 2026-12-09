@@ -41,6 +41,9 @@ function mapMessageRow(r) {
     id: r.id,
     senderId: r.sender_id,
     senderName: r.sender_name,
+    senderAvatarUrl: r.sender_avatar_updated_at
+      ? `/api/chat/profile/avatar/${encodeURIComponent(r.sender_id)}?v=${encodeURIComponent(r.sender_avatar_updated_at)}`
+      : null,
     groupId: r.group_id || null,
     recipientId: r.recipient_id || null,
     content: r.deleted_at ? '' : r.content,
@@ -85,7 +88,8 @@ async function attachReactionsToMessages(db, messages) {
 }
 
 const MSG_SELECT_COLS = `
-  m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+  m.id, m.sender_id, u.display_name AS sender_name, u.avatar_updated_at AS sender_avatar_updated_at,
+  m.group_id, m.recipient_id,
   m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data,
   m.reply_to_id, r.sender_id AS reply_sender_id, ru.display_name AS reply_sender_name,
   r.content AS reply_content, r.attachment_name AS reply_attachment_name, r.attachment_type AS reply_attachment_type,
@@ -111,6 +115,7 @@ export async function GET(request) {
     const groupId = (searchParams.get('groupId') || '').trim();
     const afterId = Math.max(0, Number.parseInt(searchParams.get('afterId') || '0', 10) || 0);
     const beforeId = Math.max(0, Number.parseInt(searchParams.get('beforeId') || '0', 10) || 0);
+    const q = (searchParams.get('q') || '').trim().slice(0, 100);
     const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get('limit') || '30', 10) || 30));
 
     if (!dmWith && !groupId) {
@@ -129,6 +134,20 @@ export async function GET(request) {
       );
       if (!membership || membership.status !== 'accepted') {
         return NextResponse.json({ error: 'You are not a member of this group' }, { status: 403 });
+      }
+
+      if (q) {
+        const pattern = `%${q}%`;
+        const searchRows = await db.all(
+          `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+           WHERE m.group_id = ? AND m.deleted_at IS NULL
+             AND (LOWER(m.content) LIKE LOWER(?) OR LOWER(COALESCE(m.attachment_name, '')) LIKE LOWER(?))
+           ORDER BY m.id DESC
+           LIMIT 30`,
+          [groupId, pattern, pattern]
+        );
+        const mapped = await attachReactionsToMessages(db, searchRows.map(mapMessageRow));
+        return NextResponse.json({ messages: mapped, query: q });
       }
 
       const msgQuery =
@@ -199,6 +218,21 @@ export async function GET(request) {
       const peer = await db.get('SELECT user_id FROM users WHERE user_id = ?', [dmWith]);
       if (!peer) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      }
+
+      if (q) {
+        const pattern = `%${q}%`;
+        const searchRows = await db.all(
+          `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+           WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.deleted_at IS NULL
+             AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
+             AND (LOWER(m.content) LIKE LOWER(?) OR LOWER(COALESCE(m.attachment_name, '')) LIKE LOWER(?))
+           ORDER BY m.id DESC
+           LIMIT 30`,
+          [currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, pattern, pattern]
+        );
+        const mapped = await attachReactionsToMessages(db, searchRows.map(mapMessageRow));
+        return NextResponse.json({ messages: mapped, query: q });
       }
 
       const msgQuery =

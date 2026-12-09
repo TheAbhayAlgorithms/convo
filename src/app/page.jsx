@@ -198,7 +198,7 @@ export default function HomePage() {
     update();
     vv.addEventListener('resize', update);
     vv.addEventListener('scroll', update);
-    return () => {
+  return () => {
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
     };
@@ -213,6 +213,11 @@ export default function HomePage() {
   const [replyingTo, setReplyingTo] = useState(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const highlightTimerRef = useRef(null);
+  const [sidebarQuery, setSidebarQuery] = useState('');
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [chatSearchResults, setChatSearchResults] = useState([]);
+  const [chatSearching, setChatSearching] = useState(false);
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
   const [isSending, setIsSending] = useState(false);
   const isSendingRef = useRef(false);
@@ -539,7 +544,7 @@ export default function HomePage() {
         if (active) setCheckingAuth(false);
       }
     })();
-    return () => {
+  return () => {
       active = false;
     };
   }, [loadBootstrap]);
@@ -552,6 +557,9 @@ export default function HomePage() {
     setHasMoreMessages(false);
     setReplyingTo(null);
     setHighlightedMsgId(null);
+    setChatSearchOpen(false);
+    setChatSearchQuery('');
+    setChatSearchResults([]);
     isNearBottomRef.current = true;
     realtimeTypingRef.current.clear();
     setTypingUsers([]);
@@ -652,7 +660,7 @@ export default function HomePage() {
       });
 
     userChannelRef.current = ch;
-    return () => {
+  return () => {
       supabase.removeChannel(ch);
       if (userChannelRef.current === ch) userChannelRef.current = null;
     };
@@ -788,7 +796,7 @@ export default function HomePage() {
       });
 
     convChannelRef.current = ch;
-    return () => {
+  return () => {
       supabase.removeChannel(ch);
       if (convChannelRef.current === ch) convChannelRef.current = null;
     };
@@ -819,7 +827,7 @@ export default function HomePage() {
         setTypingUsers(Array.from(realtimeTypingRef.current.values()));
       }
     }, 1000);
-    return () => clearInterval(typingSweepTimerRef.current);
+  return () => clearInterval(typingSweepTimerRef.current);
   }, [realtimeInfo.enabled]);
 
   // Smart sync: presence heartbeat (10s) when Realtime is active, or 1.5s incremental fallback when Realtime is not configured
@@ -854,7 +862,7 @@ export default function HomePage() {
         pollInFlightRef.current = false;
       }
     }, intervalMs);
-    return () => clearInterval(timer);
+  return () => clearInterval(timer);
   }, [user?.userId, realtimeInfo.enabled, loadBootstrap, loadMessages]);
 
   // Reconnection on network online/offline and tab visibility catch-up
@@ -883,7 +891,7 @@ export default function HomePage() {
     window.addEventListener('offline', onOffline);
     window.addEventListener('online', syncNow);
     document.addEventListener('visibilitychange', onVisChange);
-    return () => {
+  return () => {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', syncNow);
       document.removeEventListener('visibilitychange', onVisChange);
@@ -897,7 +905,7 @@ export default function HomePage() {
       setMobileView('list');
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+  return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   const handleLogin = async (e) => {
@@ -1087,7 +1095,7 @@ export default function HomePage() {
       }
     };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+  return () => document.removeEventListener('mousedown', onDocClick);
   }, [emojiOpen, plusMenuOpen]);
 
   const resizeTextarea = useCallback(() => {
@@ -1371,6 +1379,43 @@ export default function HomePage() {
     sendContentRef.current?.(msg.content, msg.attachment, msg.id);
   }, []);
 
+  // Debounced in-chat message search
+  useEffect(() => {
+    if (!chatSearchOpen || !activeTarget) {
+      setChatSearchResults([]);
+      setChatSearching(false);
+      return;
+    }
+    const q = chatSearchQuery.trim();
+    if (!q) {
+      setChatSearchResults([]);
+      setChatSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setChatSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const baseQuery =
+          activeTarget.type === 'group'
+            ? `groupId=${encodeURIComponent(activeTarget.id)}`
+            : `dmWith=${encodeURIComponent(activeTarget.id)}`;
+        const data = await api(`/api/chat/messages?${baseQuery}&q=${encodeURIComponent(q)}`);
+        if (!cancelled) {
+          setChatSearchResults(data.messages || []);
+        }
+      } catch {
+        if (!cancelled) setChatSearchResults([]);
+      } finally {
+        if (!cancelled) setChatSearching(false);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [chatSearchOpen, chatSearchQuery, activeTarget]);
+
   const handleDeleteFailedMessage = useCallback((tempId) => {
     setMessages((prev) => prev.filter((m) => m.id !== tempId));
   }, []);
@@ -1462,7 +1507,7 @@ export default function HomePage() {
   }, [hasMoreMessages, loadingOlder, loadMessages, newMsgCount]);
 
   if (checkingAuth) {
-    return (
+  return (
       <section className="auth-screen">
         <div className="auth-card skeleton-card" aria-busy="true" aria-label="Loading SendIt">
           <div className="skeleton skeleton-title" />
@@ -1475,7 +1520,7 @@ export default function HomePage() {
   }
 
   if (!user) {
-    return (
+  return (
       <section className="auth-screen">
         <div className="auth-theme-corner">
           <ThemeToggle />
@@ -1555,6 +1600,18 @@ export default function HomePage() {
   const activeGroup =
     activeTarget?.type === 'group' ? groups.find((g) => g.id === activeTarget.id) : null;
 
+  const sidebarNeedle = sidebarQuery.trim().toLowerCase();
+  const filteredGroups = sidebarNeedle
+    ? groups.filter((g) => g.name.toLowerCase().includes(sidebarNeedle))
+    : groups;
+  const filteredPeers = sidebarNeedle
+    ? peers.filter(
+        (p) =>
+          p.displayName.toLowerCase().includes(sidebarNeedle) ||
+          p.userId.toLowerCase().includes(sidebarNeedle)
+      )
+    : peers;
+
   return (
     <section
       className="chat-layout"
@@ -1581,6 +1638,17 @@ export default function HomePage() {
         </div>
 
         <div className="sidebar-scroll">
+          <div className="sidebar-search-wrap">
+            <input
+              type="search"
+              className="sidebar-search-input"
+              placeholder="Search chats..."
+              value={sidebarQuery}
+              onChange={(e) => setSidebarQuery(e.target.value)}
+              aria-label="Search chats"
+            />
+          </div>
+
           <button
             type="button"
             className="create-group-btn"
@@ -1621,16 +1689,16 @@ export default function HomePage() {
               </div>
             ))}
 
-            {groups.length === 0 && groupInvites.length === 0 ? (
+            {filteredGroups.length === 0 && groupInvites.length === 0 ? (
               <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
-                No groups joined yet
+                {sidebarNeedle ? 'No matching groups' : 'No groups joined yet'}
               </div>
             ) : (
-              groups.map((grp) => {
+              filteredGroups.map((grp) => {
                 const preview = formatPreviewText(grp.lastMessage, user.userId, true);
                 const time = formatSidebarTime(grp.lastMessage?.createdAt);
                 const count = unreadMap[`group:${grp.id}`] || 0;
-                return (
+  return (
                   <button
                     key={grp.id}
                     type="button"
@@ -1659,16 +1727,16 @@ export default function HomePage() {
 
           <div className="nav-section-title">Chats</div>
           <div className="nav-list">
-            {peers.length === 0 ? (
+            {filteredPeers.length === 0 ? (
               <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
-                No other users added yet
+                {sidebarNeedle ? 'No matching users' : 'No other users added yet'}
               </div>
             ) : (
-              peers.map((peer) => {
+              filteredPeers.map((peer) => {
                 const preview = formatPreviewText(peer.lastMessage);
                 const time = formatSidebarTime(peer.lastMessage?.createdAt);
                 const count = unreadMap[`dm:${peer.userId}`] || 0;
-                return (
+  return (
                   <button
                     key={peer.userId}
                     type="button"
@@ -1783,6 +1851,24 @@ export default function HomePage() {
           </div>
 
           <div className="chat-header-actions">
+            {activeTarget ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm notif-btn"
+                onClick={() => {
+                  setChatSearchOpen((v) => !v);
+                  setChatSearchQuery('');
+                  setChatSearchResults([]);
+                }}
+                aria-label="Search messages in this chat"
+                title="Search messages"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </button>
+            ) : null}
             {notifStatus === 'default' ? (
               <button
                 type="button"
@@ -1837,6 +1923,60 @@ export default function HomePage() {
         </header>
 
         <div className="chat-card">
+          {chatSearchOpen && activeTarget ? (
+            <div className="chat-search-panel">
+              <div className="chat-search-bar">
+                <input
+                  type="search"
+                  className="chat-search-input"
+                  placeholder="Search messages in this chat..."
+                  value={chatSearchQuery}
+                  onChange={(e) => setChatSearchQuery(e.target.value)}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setChatSearchOpen(false);
+                    setChatSearchQuery('');
+                    setChatSearchResults([]);
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+              {chatSearchQuery.trim() ? (
+                <div className="chat-search-results">
+                  {chatSearching ? (
+                    <div className="chat-search-empty">Searching...</div>
+                  ) : chatSearchResults.length === 0 ? (
+                    <div className="chat-search-empty">No matching messages</div>
+                  ) : (
+                    chatSearchResults.map((res) => (
+                      <button
+                        key={res.id}
+                        type="button"
+                        className="chat-search-result-row"
+                        onClick={() => {
+                          setChatSearchOpen(false);
+                          handleJumpToMessage(res.id);
+                        }}
+                      >
+                        <span className="chat-search-result-meta">
+                          <span>{res.senderName}</span>
+                          <span>{formatSidebarTime(res.createdAt)}</span>
+                        </span>
+                        <span className="chat-search-result-text">
+                          {res.content || res.attachment?.name || 'Attachment'}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {reconnecting ? (
             <div className="reconnecting-banner" role="status">
               Reconnecting...
@@ -1887,7 +2027,7 @@ export default function HomePage() {
                     statusLabel = 'Read';
                   }
                 }
-                return (
+  return (
                   <Fragment key={msg.id}>
                     {showDateSep ? (
                       <div className="date-separator" role="separator">
@@ -2285,7 +2425,7 @@ export default function HomePage() {
                 <div className="member-checklist">
                   {peers.map((peer) => {
                     const checked = selectedMembers.includes(peer.userId);
-                    return (
+  return (
                       <label key={peer.userId} className="member-check-row">
                         <input
                           type="checkbox"
@@ -2395,7 +2535,7 @@ export default function HomePage() {
                       })
                       .map((m) => {
                         const isSelf = m.userId.toLowerCase() === user.userId.toLowerCase();
-                        return (
+  return (
                           <div
                             key={m.userId}
                             className="member-check-row"
@@ -2433,13 +2573,13 @@ export default function HomePage() {
                     const existingIds = new Set(groupInfo.members.map((m) => m.userId.toLowerCase()));
                     const invitable = peers.filter((p) => !existingIds.has(p.userId.toLowerCase()));
                     if (invitable.length === 0) return null;
-                    return (
+  return (
                       <div className="field">
                         <label>Add Workspace Members</label>
                         <div className="member-checklist" style={{ maxHeight: 130 }}>
                           {invitable.map((p) => {
                             const checked = addMemberIds.includes(p.userId);
-                            return (
+  return (
                               <label key={p.userId} className="member-check-row">
                                 <input
                                   type="checkbox"

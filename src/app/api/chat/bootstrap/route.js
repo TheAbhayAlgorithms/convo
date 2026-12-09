@@ -50,7 +50,7 @@ export async function GET(request) {
         [currentUser.user_id, currentUser.user_id]
       ),
       db.all(
-        'SELECT user_id, display_name, last_seen_at FROM users WHERE is_active = 1 ORDER BY display_name ASC'
+        'SELECT user_id, display_name, last_seen_at, avatar_updated_at FROM users WHERE is_active = 1 ORDER BY display_name ASC'
       ),
       db.all(
         `SELECT g.id, g.name, g.created_at,
@@ -115,6 +115,9 @@ export async function GET(request) {
           userId: u.user_id,
           displayName: u.display_name,
           lastSeenAt: u.last_seen_at,
+          avatarUrl: u.avatar_updated_at
+            ? `/api/chat/profile/avatar/${encodeURIComponent(u.user_id)}?v=${encodeURIComponent(u.avatar_updated_at)}`
+            : null,
           online: u.user_id === currentUser.user_id ? true : isRecentlyOnline(u.last_seen_at),
           lastMessage: dmLastMap.get(key) || null,
           unreadCount: dmUnreadMap.get(key) || 0,
@@ -175,10 +178,15 @@ export async function GET(request) {
       invitedByName: inv.invited_by_name || 'Someone',
     }));
 
+    const meRow = userRows.find((u) => u.user_id.toLowerCase() === myIdLower);
+
     return NextResponse.json({
       user: {
         userId: currentUser.user_id,
         displayName: currentUser.display_name,
+        avatarUrl: meRow?.avatar_updated_at
+          ? `/api/chat/profile/avatar/${encodeURIComponent(currentUser.user_id)}?v=${encodeURIComponent(meRow.avatar_updated_at)}`
+          : null,
       },
       realtime: {
         enabled: isSupabaseRealtimeEnabled(),
