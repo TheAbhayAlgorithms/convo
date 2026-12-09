@@ -199,7 +199,7 @@ export default function HomePage() {
               alt="SendIt logo"
               width={56}
               height={56}
-              style={{ borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border)' }}
+              style={{ objectFit: 'contain' }}
             />
             <h1 style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>SENDIT</h1>
           </div>
@@ -273,7 +273,7 @@ export default function HomePage() {
               alt="SendIt logo"
               width={28}
               height={28}
-              style={{ borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border)' }}
+              style={{ objectFit: 'contain' }}
             />
             <h1 style={{ fontSize: 16, lineHeight: 1.1, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
               SENDIT

@@ -156,7 +156,7 @@ export default function AdminPage() {
               alt="SendIt logo"
               width={52}
               height={52}
-              style={{ borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border)' }}
+              style={{ objectFit: 'contain' }}
             />
             <h1 style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>SENDIT ADMIN</h1>
           </div>
@@ -216,7 +216,7 @@ export default function AdminPage() {
             alt="SendIt logo"
             width={36}
             height={36}
-            style={{ borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border)' }}
+            style={{ objectFit: 'contain' }}
           />
           <div>
             <h1 style={{ fontSize: 20, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
