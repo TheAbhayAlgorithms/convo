@@ -135,5 +135,18 @@ describe('SendIt Next.js core auth & database', () => {
       [userId, 'dm:bob01']
     );
     assert.equal(Number(readRow.last_read_id), Number(msgRes.lastInsertRowid));
+
+    // Typing status expiry
+    const future = new Date(Date.now() + 3000).toISOString();
+    await db.run(
+      'INSERT INTO typing_status (conversation_key, user_id, display_name, expires_at) VALUES (?, ?, ?, ?)',
+      ['group:GRP-TEST1', 'bob01', 'Bob', future]
+    );
+    const activeTypers = await db.all(
+      'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ?',
+      ['group:GRP-TEST1', new Date().toISOString()]
+    );
+    assert.equal(activeTypers.length, 1);
+    assert.equal(activeTypers[0].display_name, 'Bob');
   });
 });
