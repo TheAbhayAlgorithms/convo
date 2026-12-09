@@ -12,9 +12,14 @@
     "start": "next start",
     "test": "node --test tests/app.test.js"
   },
-  "keywords": ["chat", "invite-only", "nextjs"],
+  "keywords": [
+    "chat",
+    "invite-only",
+    "nextjs"
+  ],
   "license": "ISC",
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "next": "^16.0.0",
     "pg": "^8.20.0",
     "react": "^19.0.0",

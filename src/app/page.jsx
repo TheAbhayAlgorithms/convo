@@ -91,6 +91,9 @@ export default function HomePage() {
   const [draft, setDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [attachError, setAttachError] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const isSendingRef = useRef(false);
+  const textareaRef = useRef(null);
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const composerRef = useRef(null);
@@ -369,9 +372,22 @@ export default function HomePage() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [emojiOpen]);
 
+  const resizeTextarea = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, []);
+
+  useEffect(() => {
+    resizeTextarea();
+  }, [draft, resizeTextarea]);
+
   const sendContent = async (text, attachment = null) => {
     const content = (text || '').trim();
-    if ((!content && !attachment) || !activeTarget || !user) return;
+    if ((!content && !attachment) || !activeTarget || !user || isSendingRef.current) return false;
+    isSendingRef.current = true;
+    setIsSending(true);
     const targetSnapshot = activeTarget;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const optimisticMsg = {
@@ -403,6 +419,7 @@ export default function HomePage() {
         lastSyncedIdRef.current = message.id;
       }
       setMessages((prev) => prev.map((m) => (m.id === tempId ? message : m)));
+      return true;
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       if (err.status === 401) {
@@ -411,7 +428,21 @@ export default function HomePage() {
       } else {
         setAttachError(err.message);
       }
+      return false;
+    } finally {
+      isSendingRef.current = false;
+      setIsSending(false);
     }
+  };
+
+  const handleSend = async (e) => {
+    e?.preventDefault();
+    if (isSendingRef.current) return;
+    const content = draft.trim();
+    if (!content || !activeTarget) return;
+    setDraft('');
+    const ok = await sendContent(content);
+    if (!ok) setDraft(content);
   };
 
   const handleFileSelected = (e) => {
@@ -435,14 +466,6 @@ export default function HomePage() {
       });
     };
     reader.readAsDataURL(file);
-  };
-
-  const handleSend = async (e) => {
-    e.preventDefault();
-    const content = draft.trim();
-    if (!content || !activeTarget) return;
-    setDraft('');
-    await sendContent(content);
   };
 
   if (checkingAuth) {
@@ -859,6 +882,7 @@ export default function HomePage() {
             </button>
 
             <textarea
+              ref={textareaRef}
               rows={1}
               maxLength={2000}
               disabled={!activeTarget}
@@ -872,14 +896,22 @@ export default function HomePage() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                const isMobile =
+                  typeof window !== 'undefined' &&
+                  (window.innerWidth <= 768 || window.matchMedia?.('(pointer: coarse)')?.matches);
+                if (e.key === 'Enter' && !e.shiftKey && !isMobile) {
                   e.preventDefault();
                   handleSend(e);
                 }
               }}
             />
-            <button type="submit" className="btn btn-primary" disabled={!activeTarget}>
-              Send
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={!activeTarget || isSending || !draft.trim()}
+            >
+              {isSending ? 'Sending...' : 'Send'}
             </button>
           </form>
         </div>
