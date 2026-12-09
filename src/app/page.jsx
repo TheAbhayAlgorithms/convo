@@ -222,7 +222,13 @@ export default function HomePage() {
   const [chatSearching, setChatSearching] = useState(false);
   const [cropAvatarFile, setCropAvatarFile] = useState(null);
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [copiedMyId, setCopiedMyId] = useState(false);
+  const [showScrollDown, setShowScrollDown] = useState(false);
   const avatarInputRef = useRef(null);
+  const userMenuRef = useRef(null);
+  const headerMenuRef = useRef(null);
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
   const [isSending, setIsSending] = useState(false);
   const isSendingRef = useRef(false);
@@ -1552,12 +1558,38 @@ export default function HomePage() {
     }
   }, []);
 
+  // Close menus on outside click & close Lightbox / menus on Escape
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (userMenuOpen && userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setUserMenuOpen(false);
+      }
+      if (headerMenuOpen && headerMenuRef.current && !headerMenuRef.current.contains(e.target)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setLightboxImage(null);
+        setUserMenuOpen(false);
+        setHeaderMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [userMenuOpen, headerMenuOpen]);
+
   const handleMessagesScroll = useCallback(() => {
     const el = messagesContainerRef.current;
     if (!el) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distFromBottom < 100;
     isNearBottomRef.current = nearBottom;
+    setShowScrollDown(distFromBottom >= 240);
     if (nearBottom && newMsgCount > 0) {
       setNewMsgCount(0);
     }
@@ -1750,15 +1782,15 @@ export default function HomePage() {
             ))}
 
             {filteredGroups.length === 0 && groupInvites.length === 0 ? (
-              <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
-                {sidebarNeedle ? 'No matching groups' : 'No groups joined yet'}
+              <div className="nav-empty-state">
+                {sidebarNeedle ? 'No chats found' : 'No groups joined yet'}
               </div>
             ) : (
               filteredGroups.map((grp) => {
                 const preview = formatPreviewText(grp.lastMessage, user.userId, true);
                 const time = formatSidebarTime(grp.lastMessage?.createdAt);
                 const count = unreadMap[`group:${grp.id}`] || 0;
-  return (
+                return (
                   <button
                     key={grp.id}
                     type="button"
@@ -1767,18 +1799,17 @@ export default function HomePage() {
                     }`}
                     onClick={() => handleSelectTarget('group', grp.id)}
                   >
-                    <div className="nav-item-top">
-                      <span className="nav-item-left">
+                    <Avatar name={grp.name} className="nav-avatar" />
+                    <div className="nav-item-body">
+                      <div className="nav-item-top">
                         <span className="nav-item-label">{grp.name}</span>
-                      </span>
-                      {time ? <span className="nav-item-time">{time}</span> : null}
-                    </div>
-                    {preview || count > 0 ? (
+                        {time ? <span className="nav-item-time">{time}</span> : null}
+                      </div>
                       <div className="nav-item-bottom">
                         <span className="nav-item-preview">{preview || 'No messages yet'}</span>
                         {count > 0 ? <span className="unread-badge">{count}</span> : null}
                       </div>
-                    ) : null}
+                    </div>
                   </button>
                 );
               })
@@ -1788,15 +1819,15 @@ export default function HomePage() {
           <div className="nav-section-title">Chats</div>
           <div className="nav-list">
             {filteredPeers.length === 0 ? (
-              <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
-                {sidebarNeedle ? 'No matching users' : 'No other users added yet'}
+              <div className="nav-empty-state">
+                {sidebarNeedle ? 'No chats found' : 'No other users added yet'}
               </div>
             ) : (
               filteredPeers.map((peer) => {
                 const preview = formatPreviewText(peer.lastMessage);
                 const time = formatSidebarTime(peer.lastMessage?.createdAt);
                 const count = unreadMap[`dm:${peer.userId}`] || 0;
-  return (
+                return (
                   <button
                     key={peer.userId}
                     type="button"
@@ -1805,24 +1836,24 @@ export default function HomePage() {
                     }`}
                     onClick={() => handleSelectTarget('dm', peer.userId)}
                   >
-                    <div className="nav-item-top">
-                      <span className="nav-item-left">
-                        <Avatar
-                          name={peer.displayName}
-                          src={peer.avatarUrl}
-                          className="nav-avatar"
-                        />
-                        <span className={`status-dot${peer.online ? ' online' : ''}`} />
+                    <span className="nav-avatar-wrap">
+                      <Avatar
+                        name={peer.displayName}
+                        src={peer.avatarUrl}
+                        className="nav-avatar"
+                      />
+                      {peer.online ? <span className="avatar-online-dot" aria-label="Online" /> : null}
+                    </span>
+                    <div className="nav-item-body">
+                      <div className="nav-item-top">
                         <span className="nav-item-label">{peer.displayName}</span>
-                      </span>
-                      {time ? <span className="nav-item-time">{time}</span> : null}
-                    </div>
-                    {preview || count > 0 ? (
+                        {time ? <span className="nav-item-time">{time}</span> : null}
+                      </div>
                       <div className="nav-item-bottom">
                         <span className="nav-item-preview">{preview || 'No messages yet'}</span>
                         {count > 0 ? <span className="unread-badge">{count}</span> : null}
                       </div>
-                    ) : null}
+                    </div>
                   </button>
                 );
               })
@@ -1853,27 +1884,88 @@ export default function HomePage() {
           </button>
           <div className="me-info">
             <div className="me-name">{user.displayName}</div>
-            <div className="me-id">{user.userId}</div>
+            <div className="me-id-row">
+              <span className="me-id">{user.userId}</span>
+              <button
+                type="button"
+                className="me-copy-btn"
+                onClick={() => {
+                  navigator.clipboard?.writeText(user.userId).catch(() => {});
+                  setCopiedMyId(true);
+                  setTimeout(() => setCopiedMyId(false), 1500);
+                }}
+                aria-label="Copy User ID"
+                title={copiedMyId ? 'Copied!' : 'Copy User ID'}
+              >
+                {copiedMyId ? '✓' : (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                )}
+              </button>
+            </div>
           </div>
-          {installPrompt ? (
+          <div className="menu-anchor" ref={userMenuRef}>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
-              onClick={async () => {
-                try {
-                  await installPrompt.prompt();
-                  await installPrompt.userChoice;
-                } finally {
-                  setInstallPrompt(null);
-                }
-              }}
+              className="icon-circle-btn"
+              onClick={() => setUserMenuOpen((v) => !v)}
+              aria-label="Account menu"
+              aria-expanded={userMenuOpen}
+              title="Account options"
             >
-              Install app
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="19" cy="12" r="2" />
+              </svg>
             </button>
-          ) : null}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
-            Logout
-          </button>
+            {userMenuOpen ? (
+              <div className="popover-menu popover-up" role="menu">
+                <button
+                  type="button"
+                  className="popover-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    avatarInputRef.current?.click();
+                  }}
+                >
+                  Change photo
+                </button>
+                {installPrompt ? (
+                  <button
+                    type="button"
+                    className="popover-menu-item"
+                    role="menuitem"
+                    onClick={async () => {
+                      setUserMenuOpen(false);
+                      try {
+                        await installPrompt.prompt();
+                        await installPrompt.userChoice;
+                      } finally {
+                        setInstallPrompt(null);
+                      }
+                    }}
+                  >
+                    Install app
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="popover-menu-item danger"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    handleLogout();
+                  }}
+                >
+                  Logout
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </aside>
 
@@ -1952,7 +2044,7 @@ export default function HomePage() {
             {activeTarget ? (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm notif-btn"
+                className="icon-circle-btn"
                 onClick={() => {
                   setChatSearchOpen((v) => !v);
                   setChatSearchQuery('');
@@ -1961,62 +2053,93 @@ export default function HomePage() {
                 aria-label="Search messages in this chat"
                 title="Search messages"
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="11" cy="11" r="8" />
                   <path d="m21 21-4.3-4.3" />
                 </svg>
               </button>
             ) : null}
-            {notifStatus === 'default' ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm notif-btn"
-                onClick={requestNotifications}
-                aria-label="Enable notifications"
-                title="Enable notifications"
-              >
-                <span className="notif-icon-only" aria-hidden="true">
+            <div className="header-desktop-tools">
+              {notifStatus === 'default' ? (
+                <button
+                  type="button"
+                  className="icon-circle-btn"
+                  onClick={requestNotifications}
+                  aria-label="Enable notifications"
+                  title="Enable notifications"
+                >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
                     <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                   </svg>
-                </span>
-                <span className="notif-label-text">Enable notifications</span>
-              </button>
-            ) : notifStatus === 'granted' ? (
-              <span
-                className="role-pill notif-btn"
-                style={{ padding: '5px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-                title="Browser notifications enabled"
-                aria-label="Alerts on"
-              >
-                <span className="notif-icon-only" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                </button>
+              ) : notifStatus === 'granted' ? (
+                <span
+                  className="icon-circle-btn active"
+                  title="Browser notifications enabled"
+                  aria-label="Alerts on"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
                     <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                   </svg>
                 </span>
-                <span className="notif-label-text">Alerts on</span>
-              </span>
-            ) : notifStatus === 'denied' ? (
-              <span
-                className="role-pill notif-btn"
-                style={{ padding: '5px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-                title="Notifications blocked in browser settings"
-                aria-label="Alerts blocked"
-              >
-                <span className="notif-icon-only" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              ) : notifStatus === 'denied' ? (
+                <span
+                  className="icon-circle-btn"
+                  title="Notifications blocked in browser settings"
+                  aria-label="Alerts blocked"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" />
                     <path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" />
                     <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                     <line x1="2" y1="2" x2="22" y2="22" />
                   </svg>
                 </span>
-                <span className="notif-label-text">Alerts blocked</span>
-              </span>
-            ) : null}
-            <ThemeToggle />
+              ) : null}
+              <ThemeToggle />
+            </div>
+            <div className="menu-anchor header-compact-menu" ref={headerMenuRef}>
+              <button
+                type="button"
+                className="icon-circle-btn"
+                onClick={() => setHeaderMenuOpen((v) => !v)}
+                aria-label="More chat actions"
+                aria-expanded={headerMenuOpen}
+                title="More"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <circle cx="5" cy="12" r="2" />
+                  <circle cx="12" cy="12" r="2" />
+                  <circle cx="19" cy="12" r="2" />
+                </svg>
+              </button>
+              {headerMenuOpen ? (
+                <div className="popover-menu popover-down" role="menu">
+                  {notifStatus === 'default' ? (
+                    <button
+                      type="button"
+                      className="popover-menu-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        requestNotifications();
+                      }}
+                    >
+                      Enable notifications
+                    </button>
+                  ) : (
+                    <div className="popover-menu-item muted" role="menuitem">
+                      {notifStatus === 'granted' ? 'Notifications: On' : 'Notifications: Blocked'}
+                    </div>
+                  )}
+                  <div className="popover-menu-theme" onClick={() => setHeaderMenuOpen(false)}>
+                    <ThemeToggle />
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
         </header>
 
@@ -2099,8 +2222,10 @@ export default function HomePage() {
             ) : messages.length === 0 ? null : (
               messages.map((msg, idx) => {
                 const prevMsg = idx > 0 ? messages[idx - 1] : null;
+                const nextMsg = idx < messages.length - 1 ? messages[idx + 1] : null;
                 const dateKey = getDateKey(msg.createdAt);
                 const prevDateKey = prevMsg ? getDateKey(prevMsg.createdAt) : null;
+                const nextDateKey = nextMsg ? getDateKey(nextMsg.createdAt) : null;
                 const showDateSep = Boolean(dateKey && dateKey !== prevDateKey);
                 const isGrouped =
                   !showDateSep &&
@@ -2111,13 +2236,24 @@ export default function HomePage() {
                     new Date(msg.createdAt).getTime() - new Date(prevMsg.createdAt).getTime()
                   ) <=
                     5 * 60 * 1000;
+                const nextGrouped =
+                  Boolean(nextMsg) &&
+                  dateKey === nextDateKey &&
+                  String(nextMsg.senderId || '').toLowerCase() ===
+                    String(msg.senderId || '').toLowerCase() &&
+                  Math.abs(
+                    new Date(nextMsg.createdAt).getTime() - new Date(msg.createdAt).getTime()
+                  ) <=
+                    5 * 60 * 1000;
+                const isLastInRun = !nextGrouped;
                 const isOwn =
                   String(msg.senderId || '').toLowerCase() ===
                   String(user.userId || '').toLowerCase();
                 let statusLabel = 'Sent';
+                let readers = [];
                 if (isOwn && typeof msg.id === 'number') {
                   if (activeTarget?.type === 'group') {
-                    const readers = (readReceipts.groupReads || [])
+                    readers = (readReceipts.groupReads || [])
                       .filter((r) => r.lastReadId >= msg.id)
                       .map((r) => r.displayName);
                     statusLabel = readers.length > 0 ? `Read by ${readers.join(', ')}` : 'Sent';
@@ -2125,7 +2261,7 @@ export default function HomePage() {
                     statusLabel = 'Read';
                   }
                 }
-  return (
+                return (
                   <Fragment key={msg.id}>
                     {showDateSep ? (
                       <div className="date-separator" role="separator">
@@ -2137,8 +2273,10 @@ export default function HomePage() {
                       isOwn={isOwn}
                       currentUserId={user.userId}
                       grouped={isGrouped}
+                      showStatus={isLastInRun}
                       highlighted={highlightedMsgId === msg.id}
                       statusLabel={statusLabel}
+                      readersList={readers}
                       onRetry={handleRetryMessage}
                       onDeleteFailed={handleDeleteFailedMessage}
                       onImageLoad={scrollToBottom}
@@ -2154,13 +2292,15 @@ export default function HomePage() {
               })
             )}
           </div>
-          {newMsgCount > 0 ? (
+          {newMsgCount > 0 || showScrollDown ? (
             <button
               type="button"
               className="new-messages-pill"
               onClick={scrollToBottom}
+              aria-label={newMsgCount > 0 ? `${newMsgCount} new messages` : 'Scroll to bottom'}
+              title={newMsgCount > 0 ? `${newMsgCount} new messages` : 'Scroll to bottom'}
             >
-              ↓ {newMsgCount} new {newMsgCount === 1 ? 'message' : 'messages'}
+              {newMsgCount > 0 ? `↓ ${newMsgCount}` : '↓'}
             </button>
           ) : null}
 
