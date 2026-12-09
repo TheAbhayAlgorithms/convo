@@ -11,14 +11,22 @@ const sourceSerif = Source_Serif_4({
 export const metadata = {
   title: 'SendIt — Private 1-on-1 Chat & Groups',
   description: 'Invite-only private 1-on-1 chat and groups',
+  manifest: '/manifest.webmanifest',
   icons: {
     icon: '/logo.png',
+    apple: '/logo.png',
+  },
+  appleWebApp: {
+    capable: true,
+    title: 'SendIt',
+    statusBarStyle: 'black-translucent',
   },
 };
 
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
+  themeColor: '#09090b',
   interactiveWidget: 'resizes-content',
 };
 

@@ -221,6 +221,7 @@ export default function HomePage() {
   const [chatSearchResults, setChatSearchResults] = useState([]);
   const [chatSearching, setChatSearching] = useState(false);
   const [cropAvatarFile, setCropAvatarFile] = useState(null);
+  const [installPrompt, setInstallPrompt] = useState(null);
   const avatarInputRef = useRef(null);
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
   const [isSending, setIsSending] = useState(false);
@@ -297,6 +298,27 @@ export default function HomePage() {
     } else {
       setNotifStatus(Notification.permission);
     }
+  }, []);
+
+  // Register static-only PWA service worker & listen for install prompt
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
   }, []);
 
   const requestNotifications = async () => {
@@ -1833,6 +1855,22 @@ export default function HomePage() {
             <div className="me-name">{user.displayName}</div>
             <div className="me-id">{user.userId}</div>
           </div>
+          {installPrompt ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={async () => {
+                try {
+                  await installPrompt.prompt();
+                  await installPrompt.userChoice;
+                } finally {
+                  setInstallPrompt(null);
+                }
+              }}
+            >
+              Install app
+            </button>
+          ) : null}
           <button type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
             Logout
           </button>
