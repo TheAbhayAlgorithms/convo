@@ -3,10 +3,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { EyeMorph } from '../components/EyeMorph.jsx';
+import { Avatar } from '../components/Avatar.jsx';
+import { AvatarCropModal } from '../components/AvatarCropModal.jsx';
 import { MessageRow } from '../components/MessageRow.jsx';
 import { OtpInput } from '../components/OtpInput.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
-import { formatFileSize, validateAttachmentFile } from '../lib/config.js';
+import { MAX_ATTACHMENT_BYTES, formatFileSize, validateAttachmentFile } from '../lib/config.js';
 import { getSupabaseBrowserClient } from '../lib/realtime-client.js';
 
 const SIDEBAR_CACHE_KEY = 'sendit_sidebar_cache_v1';
@@ -218,6 +220,8 @@ export default function HomePage() {
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatSearchResults, setChatSearchResults] = useState([]);
   const [chatSearching, setChatSearching] = useState(false);
+  const [cropAvatarFile, setCropAvatarFile] = useState(null);
+  const avatarInputRef = useRef(null);
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
   const [isSending, setIsSending] = useState(false);
   const isSendingRef = useRef(false);
@@ -1345,6 +1349,40 @@ export default function HomePage() {
     await sendContent(content);
   };
 
+  const handleAvatarSelected = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!String(file.type || '').startsWith('image/')) {
+      setAttachError('Profile photo must be an image file.');
+      return;
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setAttachError(`Image "${file.name}" is ${formatFileSize(file.size)}, which exceeds the 5 MB limit.`);
+      return;
+    }
+    setAttachError('');
+    setCropAvatarFile(file);
+  };
+
+  const handleSaveAvatar = async (croppedFile) => {
+    const fd = new FormData();
+    fd.append('file', croppedFile);
+    const res = await fetch('/api/chat/profile/avatar', { method: 'POST', body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to upload profile photo');
+    setCropAvatarFile(null);
+    setUser((prev) => (prev ? { ...prev, avatarUrl: data.avatarUrl } : prev));
+    loadBootstrap().catch(() => {});
+  };
+
+  const handleRemoveAvatar = async () => {
+    await api('/api/chat/profile/avatar', { method: 'DELETE' });
+    setCropAvatarFile(null);
+    setUser((prev) => (prev ? { ...prev, avatarUrl: null } : prev));
+    loadBootstrap().catch(() => {});
+  };
+
   const handleFileSelected = (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1747,6 +1785,11 @@ export default function HomePage() {
                   >
                     <div className="nav-item-top">
                       <span className="nav-item-left">
+                        <Avatar
+                          name={peer.displayName}
+                          src={peer.avatarUrl}
+                          className="nav-avatar"
+                        />
                         <span className={`status-dot${peer.online ? ' online' : ''}`} />
                         <span className="nav-item-label">{peer.displayName}</span>
                       </span>
@@ -1766,6 +1809,26 @@ export default function HomePage() {
         </div>
 
         <div className="sidebar-footer">
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={handleAvatarSelected}
+          />
+          <button
+            type="button"
+            className="me-avatar-btn"
+            onClick={() => avatarInputRef.current?.click()}
+            title="Change profile photo"
+            aria-label="Change profile photo"
+          >
+            <Avatar
+              name={user.displayName}
+              src={user.avatarUrl}
+              className="header-avatar"
+            />
+          </button>
           <div className="me-info">
             <div className="me-name">{user.displayName}</div>
             <div className="me-id">{user.userId}</div>
@@ -1799,14 +1862,11 @@ export default function HomePage() {
                 }}
                 title={activeGroup ? 'Open group info' : undefined}
               >
-                <div className="header-avatar">
-                  {(activeGroup ? activeGroup.name : activePeer.displayName)
-                    .split(/\s+/)
-                    .map((p) => p[0])
-                    .join('')
-                    .slice(0, 2)
-                    .toUpperCase()}
-                </div>
+                <Avatar
+                  name={activeGroup ? activeGroup.name : activePeer.displayName}
+                  src={activeGroup ? null : activePeer.avatarUrl}
+                  className="header-avatar"
+                />
                 <div>
                   <div className="chat-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -2542,6 +2602,11 @@ export default function HomePage() {
                             style={{ cursor: 'default', justifyContent: 'space-between' }}
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <Avatar
+                                name={m.displayName}
+                                src={m.avatarUrl}
+                                className="nav-avatar"
+                              />
                               <span>
                                 {m.displayName}
                                 {isSelf ? ' (You)' : ''}
@@ -2622,6 +2687,16 @@ export default function HomePage() {
             )}
           </div>
         </div>
+      ) : null}
+
+      {cropAvatarFile ? (
+        <AvatarCropModal
+          file={cropAvatarFile}
+          hasExisting={Boolean(user?.avatarUrl)}
+          onCancel={() => setCropAvatarFile(null)}
+          onSave={handleSaveAvatar}
+          onRemove={handleRemoveAvatar}
+        />
       ) : null}
 
       {lightboxImage ? (

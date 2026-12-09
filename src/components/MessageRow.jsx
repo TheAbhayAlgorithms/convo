@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useRef, useState } from 'react';
+import { Avatar } from './Avatar.jsx';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -104,7 +105,11 @@ export const MessageRow = memo(function MessageRow({
       {grouped ? (
         <div className="msg-avatar msg-avatar-spacer" aria-hidden="true" />
       ) : (
-        <div className="msg-avatar">{initials}</div>
+        <Avatar
+          name={msg.senderName || msg.senderId}
+          src={msg.senderAvatarUrl}
+          className="msg-avatar"
+        />
       )}
       <div className="msg-bubble-wrap">
         {!grouped ? (
