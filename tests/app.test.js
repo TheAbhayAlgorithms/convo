@@ -14,6 +14,11 @@ import {
 } from '../src/lib/auth.js';
 import { MAX_ATTACHMENT_BYTES, validateAttachmentFile } from '../src/lib/config.js';
 
+import { GET as getMessages, POST as postMessage } from '../src/app/api/chat/messages/route.js';
+import { GET as getBootstrap } from '../src/app/api/chat/bootstrap/route.js';
+import { GET as getAttachment } from '../src/app/api/chat/attachments/[id]/route.js';
+import { USER_COOKIE } from '../src/lib/auth.js';
+
 describe('SendIt Next.js core auth & database', () => {
   let db;
 
@@ -188,5 +193,94 @@ describe('SendIt Next.js core auth & database', () => {
       ['GRP-TEST1', 'bob01']
     );
     assert.equal(promoted.role, 'admin');
+  });
+
+  it('blocks pending members from reading/sending group messages, files, previews, or notifications', async () => {
+    // Use the singleton db that route handlers use
+    const { getDb } = await import('../src/lib/db.js');
+    const routeDb = getDb();
+
+    const alicePin = hashPin('123456');
+    const pendingPin = hashPin('654321');
+    const now = new Date().toISOString();
+
+    await routeDb.run(
+      'INSERT OR IGNORE INTO users (user_id, display_name, pin_hash, pin_salt, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
+      ['USR-ALICE', 'Alice', alicePin.hash, alicePin.salt, now]
+    );
+    await routeDb.run(
+      'INSERT OR IGNORE INTO users (user_id, display_name, pin_hash, pin_salt, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
+      ['USR-PEND', 'PendingUser', pendingPin.hash, pendingPin.salt, now]
+    );
+
+    const groupId = `GRP-SEC-${Date.now()}`;
+    await routeDb.run('INSERT INTO groups (id, name, created_by, created_at) VALUES (?, ?, ?, ?)', [
+      groupId,
+      'SecretGroup',
+      'USR-ALICE',
+      now,
+    ]);
+    await routeDb.run(
+      'INSERT INTO group_members (group_id, user_id, status, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [groupId, 'USR-ALICE', 'accepted', 'admin', 'USR-ALICE', now]
+    );
+    await routeDb.run(
+      'INSERT INTO group_members (group_id, user_id, status, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [groupId, 'USR-PEND', 'pending', 'member', 'USR-ALICE', now]
+    );
+
+    const attId = `ATT-SEC-${Date.now()}`;
+    await routeDb.run(
+      'INSERT INTO attachments (id, uploader_id, conversation_key, file_name, mime_type, size_bytes, data_base64, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [attId, 'USR-ALICE', `group:${groupId}`, 'secret.txt', 'text/plain', 5, Buffer.from('hello').toString('base64'), now]
+    );
+    await routeDb.run(
+      'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)',
+      ['USR-ALICE', groupId, 'Top secret', attId, 'secret.txt', 'text/plain', now]
+    );
+
+    const { rawToken: pendToken } = await createSession(routeDb, { userId: 'USR-PEND', role: 'user' });
+    const pendCookie = `${USER_COOKIE}=${pendToken}`;
+
+    // 1. Pending user cannot read group messages (403)
+    const readRes = await getMessages(
+      new Request(`http://localhost/api/chat/messages?groupId=${groupId}`, {
+        headers: { cookie: pendCookie },
+      })
+    );
+    assert.equal(readRes.status, 403);
+
+    // 2. Pending user cannot send group messages (403)
+    const sendRes = await postMessage(
+      new Request('http://localhost/api/chat/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie: pendCookie },
+        body: JSON.stringify({ groupId, content: 'Sneaking in' }),
+      })
+    );
+    assert.equal(sendRes.status, 403);
+
+    // 3. Pending user cannot download group attachment even with a valid signed URL (403)
+    const signedUrl = createSignedAttachmentUrl(attId, 60000);
+    const parsed = new URL(signedUrl, 'http://localhost');
+    const attRes = await getAttachment(
+      new Request(`http://localhost${signedUrl}`, {
+        headers: { cookie: pendCookie },
+      }),
+      { params: Promise.resolve({ id: attId }) }
+    );
+    assert.equal(attRes.status, 403);
+    assert.ok(parsed.searchParams.get('sig'));
+
+    // 4. Pending user bootstrap does NOT include the group, previews, or messages (only invite metadata)
+    const bootRes = await getBootstrap(
+      new Request('http://localhost/api/chat/bootstrap', {
+        headers: { cookie: pendCookie },
+      })
+    );
+    assert.equal(bootRes.status, 200);
+    const bootData = await bootRes.json();
+    assert.equal(bootData.groups.some((g) => g.id === groupId), false);
+    assert.equal(bootData.groupInvites.some((i) => i.groupId === groupId), true);
   });
 });

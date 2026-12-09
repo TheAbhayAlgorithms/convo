@@ -240,7 +240,11 @@ export function createJsonDatabase(dbPath) {
                   )
               )
               .sort((a, b) => b.id - a.id)
-              .slice(0, 200);
+              .slice(0, 200)
+              .map((m) => {
+                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
+                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
+              });
           }
           if (sql.includes('SELECT sender_id, id FROM messages') && sql.includes('WHERE recipient_id = ?')) {
             const [userId] = args;

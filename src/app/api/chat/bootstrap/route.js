@@ -11,6 +11,7 @@ function toPreview(m) {
   return {
     id: Number(m.id),
     senderId: m.sender_id,
+    senderName: m.sender_name || m.sender_id,
     content: m.content || '',
     attachmentName: m.attachment_name || null,
     attachmentType: m.attachment_type || null,
@@ -101,9 +102,10 @@ export async function GET(request) {
     );
 
     const groupMessages = await db.all(
-      `SELECT m.id, m.sender_id, m.group_id, m.content, m.attachment_name, m.attachment_type, m.created_at
+      `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.content, m.attachment_name, m.attachment_type, m.created_at
        FROM messages m
        JOIN group_members gm ON gm.group_id = m.group_id
+       JOIN users u ON u.user_id = m.sender_id
        WHERE gm.user_id = ? AND gm.status = 'accepted'
        ORDER BY m.id DESC
        LIMIT 200`,

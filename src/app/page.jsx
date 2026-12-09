@@ -38,11 +38,24 @@ function formatSidebarTime(isoString) {
   return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-function formatPreviewText(lastMessage) {
+function formatPreviewText(lastMessage, myUserId = '', isGroup = false) {
   if (!lastMessage) return '';
-  if (lastMessage.content) return lastMessage.content;
-  if (lastMessage.attachmentType?.startsWith('image/')) return 'Photo';
-  return lastMessage.attachmentName || 'File';
+  let base = '';
+  if (lastMessage.content) {
+    base = lastMessage.content;
+  } else if (lastMessage.attachmentType?.startsWith('image/')) {
+    base = 'Photo';
+  } else {
+    base = lastMessage.attachmentName || 'File';
+  }
+  if (isGroup && lastMessage.senderId) {
+    const prefix =
+      myUserId && lastMessage.senderId.toLowerCase() === myUserId.toLowerCase()
+        ? 'You'
+        : lastMessage.senderName || lastMessage.senderId;
+    return `${prefix}: ${base}`;
+  }
+  return base;
 }
 
 async function api(url, options = {}) {
@@ -253,7 +266,7 @@ export default function HomePage() {
           fireNotification(
             lm.id,
             g.name,
-            formatPreviewText(lm),
+            formatPreviewText(lm, data.user.userId, true),
             { type: 'group', id: g.id }
           );
         }
@@ -1016,7 +1029,7 @@ export default function HomePage() {
               </div>
             ) : (
               groups.map((grp) => {
-                const preview = formatPreviewText(grp.lastMessage);
+                const preview = formatPreviewText(grp.lastMessage, user.userId, true);
                 const time = formatSidebarTime(grp.lastMessage?.createdAt);
                 const count = unreadMap[`group:${grp.id}`] || 0;
                 return (
@@ -1126,12 +1139,32 @@ export default function HomePage() {
                     .toUpperCase()}
                 </div>
                 <div>
-                  <div className="chat-title">
-                    {activeGroup ? activeGroup.name : activePeer.displayName}
+                  <div className="chat-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {activeGroup ? activeGroup.name : activePeer.displayName}
+                    </span>
+                    {activeGroup ? (
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        style={{ color: 'var(--text-muted)', flexShrink: 0 }}
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 16v-4" />
+                        <path d="M12 8h.01" />
+                      </svg>
+                    ) : null}
                   </div>
                   <div className="chat-subtitle">
                     {activeGroup
-                      ? `${activeGroup.memberCount} ${activeGroup.memberCount === 1 ? 'member' : 'members'} • Tap for info`
+                      ? `${activeGroup.memberCount} ${activeGroup.memberCount === 1 ? 'member' : 'members'}`
                       : activePeer.online
                       ? 'Online'
                       : 'Offline'}
@@ -1728,35 +1761,44 @@ export default function HomePage() {
                 <div className="field">
                   <label>Members ({groupInfo.members.length})</label>
                   <div className="member-checklist">
-                    {groupInfo.members.map((m) => {
-                      const isSelf = m.userId.toLowerCase() === user.userId.toLowerCase();
-                      return (
-                        <div
-                          key={m.userId}
-                          className="member-check-row"
-                          style={{ cursor: 'default', justifyContent: 'space-between' }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span>{m.displayName}</span>
-                            <span className={`role-pill${m.role === 'admin' ? ' admin' : ''}`}>
-                              {m.role}
-                            </span>
-                            {m.status === 'pending' ? (
-                              <span className="role-pill">pending</span>
+                    {[...groupInfo.members]
+                      .sort((a, b) => {
+                        const rank = (m) =>
+                          m.status === 'pending' ? 2 : m.role === 'admin' ? 0 : 1;
+                        return rank(a) - rank(b);
+                      })
+                      .map((m) => {
+                        const isSelf = m.userId.toLowerCase() === user.userId.toLowerCase();
+                        return (
+                          <div
+                            key={m.userId}
+                            className="member-check-row"
+                            style={{ cursor: 'default', justifyContent: 'space-between' }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span>
+                                {m.displayName}
+                                {isSelf ? ' (You)' : ''}
+                              </span>
+                              <span className={`role-pill${m.role === 'admin' ? ' admin' : ''}`}>
+                                {m.role}
+                              </span>
+                              {m.status === 'pending' ? (
+                                <span className="role-pill">pending</span>
+                              ) : null}
+                            </div>
+                            {groupInfo.group.myRole === 'admin' && !isSelf ? (
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => handleRemoveOrLeaveGroup(m.userId, false)}
+                              >
+                                Remove
+                              </button>
                             ) : null}
                           </div>
-                          {groupInfo.group.myRole === 'admin' && !isSelf ? (
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => handleRemoveOrLeaveGroup(m.userId, false)}
-                            >
-                              Remove
-                            </button>
-                          ) : null}
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
                   </div>
                 </div>
 
