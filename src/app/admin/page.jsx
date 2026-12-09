@@ -152,7 +152,7 @@ export default function AdminPage() {
         <div className="auth-card">
           <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 12, gap: 10 }}>
             <img
-              src="/logo.png"
+              src="/logo.png?v=2"
               alt="404null logo"
               width={52}
               height={52}

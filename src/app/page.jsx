@@ -348,7 +348,7 @@ export default function HomePage() {
     try {
       const n = new Notification(title, {
         body,
-        icon: '/logo.png',
+        icon: '/logo.png?v=2',
         tag: `${target.type}:${target.id}`,
       });
       n.onclick = () => {
@@ -1621,7 +1621,7 @@ export default function HomePage() {
         <div className="auth-card">
           <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 22, gap: 10 }}>
             <img
-              src="/logo.png"
+              src="/logo.png?v=2"
               alt="404null logo"
               width={56}
               height={56}
@@ -1714,7 +1714,7 @@ export default function HomePage() {
         <div className="sidebar-header">
           <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'flex-start' }}>
             <img
-              src="/logo.png"
+              src="/logo.png?v=2"
               alt="404null logo"
               width={28}
               height={28}

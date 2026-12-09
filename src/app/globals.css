@@ -2992,6 +2992,6 @@ textarea:focus-visible {
   }
 }
 
-[data-theme="dark"] .brand img[src="/logo.png"] {
+[data-theme="dark"] .brand img[src^="/logo.png"] {
   filter: invert(1);
 }

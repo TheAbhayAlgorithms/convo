@@ -13,8 +13,8 @@ export const metadata = {
   description: 'Invite-only private chat and groups',
   manifest: '/manifest.webmanifest',
   icons: {
-    icon: '/logo.png',
-    apple: '/logo.png',
+    icon: '/logo.png?v=2',
+    apple: '/logo.png?v=2',
   },
   appleWebApp: {
     capable: true,

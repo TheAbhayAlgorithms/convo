@@ -1,5 +1,5 @@
-const CACHE_NAME = 'sendit-static-v1';
-const STATIC_ASSETS = ['/logo.png', '/manifest.webmanifest'];
+const CACHE_NAME = '404null-static-v2';
+const STATIC_ASSETS = ['/logo.png?v=2', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
