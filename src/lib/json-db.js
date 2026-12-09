@@ -152,6 +152,9 @@ export function createJsonDatabase(dbPath) {
                 member_count: state.group_members.filter(
                   (m) => eqNoCase(m.group_id, g.id) && m.status === 'accepted'
                 ).length,
+                pending_count: state.group_members.filter(
+                  (m) => eqNoCase(m.group_id, g.id) && m.status === 'pending'
+                ).length,
               }))
               .sort((a, b) => b.created_at.localeCompare(a.created_at));
           }

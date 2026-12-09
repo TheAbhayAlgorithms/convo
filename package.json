@@ -1,7 +1,7 @@
 {
   "name": "sendit",
   "version": "1.0.0",
-  "description": "Invite-only real-time chat application with admin-provisioned User IDs and PINs",
+  "description": "Invite-only real-time 1-on-1 chat and groups with admin-provisioned User IDs and PINs",
   "type": "module",
   "engines": {
     "node": "22.x"

@@ -54,7 +54,8 @@ export async function GET(request) {
       ),
       db.all(
         `SELECT g.id, g.name, g.created_at,
-          (SELECT COUNT(*) FROM group_members m2 WHERE m2.group_id = g.id AND m2.status = 'accepted') AS member_count
+          (SELECT COUNT(*) FROM group_members m2 WHERE m2.group_id = g.id AND m2.status = 'accepted') AS member_count,
+          (SELECT COUNT(*) FROM group_members m3 WHERE m3.group_id = g.id AND m3.status = 'pending') AS pending_count
          FROM groups g
          JOIN group_members gm ON gm.group_id = g.id
          WHERE gm.user_id = ? AND gm.status = 'accepted'
@@ -154,6 +155,7 @@ export async function GET(request) {
           id: g.id,
           name: g.name,
           memberCount: Number(g.member_count || 1),
+          pendingCount: Number(g.pending_count || 0),
           lastMessage: grpLastMap.get(gKey) || null,
           unreadCount: grpUnreadMap.get(gKey) || 0,
           lastReadId: readMap.get(`group:${gKey}`) || 0,

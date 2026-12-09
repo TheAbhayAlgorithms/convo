@@ -1468,7 +1468,7 @@ export default function HomePage() {
                     style={{ flex: 1 }}
                     onClick={() => handleInviteResponse(inv.groupId, 'reject')}
                   >
-                    Reject
+                    Decline
                   </button>
                 </div>
               </div>
@@ -1618,7 +1618,9 @@ export default function HomePage() {
                   </div>
                   <div className="chat-subtitle">
                     {activeGroup
-                      ? `${activeGroup.memberCount} ${activeGroup.memberCount === 1 ? 'member' : 'members'}`
+                      ? `${activeGroup.memberCount} ${activeGroup.memberCount === 1 ? 'member' : 'members'}${
+                          activeGroup.pendingCount > 0 ? ` · ${activeGroup.pendingCount} pending` : ''
+                        }`
                       : activePeer.online
                       ? 'Online'
                       : 'Offline'}
@@ -2181,7 +2183,13 @@ export default function HomePage() {
                 )}
 
                 <div className="field">
-                  <label>Members ({groupInfo.members.length})</label>
+                  <label>
+                    {(() => {
+                      const acceptedCount = groupInfo.members.filter((m) => m.status === 'accepted').length;
+                      const pendingCount = groupInfo.members.filter((m) => m.status === 'pending').length;
+                      return `Members (${acceptedCount}${pendingCount > 0 ? ` · ${pendingCount} pending` : ''})`;
+                    })()}
+                  </label>
                   <div className="member-checklist">
                     {[...groupInfo.members]
                       .sort((a, b) => {
