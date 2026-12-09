@@ -6,6 +6,8 @@ import { EyeMorph } from '../components/EyeMorph.jsx';
 import { OtpInput } from '../components/OtpInput.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 
+const SUGGESTIONS = ['👋', 'Hey!', "What's up?"];
+
 const EMOJIS = [
   '😀', '😂', '😍', '🥰', '😎', '🤔',
   '😭', '🙏', '👍', '❤️', '🔥', '✨',
@@ -242,11 +244,9 @@ export default function HomePage() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [emojiOpen]);
 
-  const handleSend = async (e) => {
-    e.preventDefault();
-    const content = draft.trim();
+  const sendContent = async (text) => {
+    const content = text.trim();
     if (!content || !activeTarget) return;
-    setDraft('');
     setEmojiOpen(false);
     try {
       const payload =
@@ -259,12 +259,19 @@ export default function HomePage() {
       });
       setMessages((prev) => [...prev, message]);
     } catch (err) {
-      setDraft(content);
       if (err.status === 401) {
         setUser(null);
         setLoginError('Session expired. Please sign in again.');
       }
     }
+  };
+
+  const handleSend = async (e) => {
+    e.preventDefault();
+    const content = draft.trim();
+    if (!content || !activeTarget) return;
+    setDraft('');
+    await sendContent(content);
   };
 
   if (checkingAuth) {
@@ -356,7 +363,7 @@ export default function HomePage() {
     <section className="chat-layout">
       <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
         <div className="sidebar-header">
-          <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'center' }}>
+          <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'flex-start' }}>
             <img
               src="/logo.png"
               alt="SendIt logo"
@@ -487,9 +494,20 @@ export default function HomePage() {
               type="button"
               className="btn btn-secondary btn-sm mobile-menu-btn"
               onClick={() => setSidebarOpen(true)}
+              aria-label="Users"
             >
-              Users
+              ← Users
             </button>
+            {activeGroup || activePeer ? (
+              <div className="header-avatar">
+                {(activeGroup ? activeGroup.name : activePeer.displayName)
+                  .split(/\s+/)
+                  .map((p) => p[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </div>
+            ) : null}
             <div>
               <div className="chat-title">
                 {activeGroup ? activeGroup.name : activePeer ? activePeer.displayName : 'No chats yet'}
@@ -498,7 +516,7 @@ export default function HomePage() {
                 {activeGroup
                   ? `${activeGroup.memberCount} ${activeGroup.memberCount === 1 ? 'member' : 'members'}`
                   : activePeer
-                  ? `${activePeer.userId} • ${activePeer.online ? 'Online' : 'Offline'}`
+                  ? `${activePeer.online ? 'Online' : 'Offline'}`
                   : 'Create a group or select a user'}
               </div>
             </div>
@@ -513,9 +531,7 @@ export default function HomePage() {
           <div className="messages-container">
             {!activeTarget ? (
               <div className="empty-state">No groups or users available to chat with yet.</div>
-            ) : messages.length === 0 ? (
-              <div className="empty-state">No messages here yet. Say hello!</div>
-            ) : (
+            ) : messages.length === 0 ? null : (
               messages.map((msg) => {
                 const isOwn = msg.senderId === user.userId;
                 const initials = (msg.senderName || msg.senderId || '?')
@@ -548,7 +564,20 @@ export default function HomePage() {
             <div ref={messagesEndRef} />
           </div>
 
-          <div className="typing-bar" />
+          {activeTarget && messages.length === 0 ? (
+            <div className="quick-suggestions">
+              {SUGGESTIONS.map((text) => (
+                <button
+                  key={text}
+                  type="button"
+                  className="suggestion-pill"
+                  onClick={() => sendContent(text)}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <form ref={composerRef} className="composer" onSubmit={handleSend}>
             {emojiOpen && activeTarget ? (
