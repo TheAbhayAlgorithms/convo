@@ -2053,3 +2053,47 @@ th {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+.msg-bubble.deleted {
+  font-style: italic;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px dashed var(--border);
+}
+
+.msg-edited-tag {
+  font-size: 11px;
+  opacity: 0.65;
+  margin-left: 4px;
+}
+
+.msg-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 200px;
+}
+
+.msg-edit-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.msg-edit-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
+  .msg-row.own:focus-within .msg-actions {
+    display: flex;
+    opacity: 1;
+  }
+}

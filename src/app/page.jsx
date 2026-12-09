@@ -704,6 +704,22 @@ export default function HomePage() {
           scrollToBottom();
         }
       })
+      .on('broadcast', { event: 'message_updated' }, ({ payload }) => {
+        if (!payload?.id) return;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === payload.id
+              ? {
+                  ...m,
+                  content: payload.content ?? m.content,
+                  attachment: payload.deletedAt ? null : m.attachment,
+                  editedAt: payload.editedAt ?? m.editedAt,
+                  deletedAt: payload.deletedAt ?? m.deletedAt,
+                }
+              : m
+          )
+        );
+      })
       .on('broadcast', { event: 'read' }, ({ payload }) => {
         if (!payload?.userId) return;
         if (String(payload.userId).toLowerCase() === myIdLower) return;
@@ -1367,6 +1383,42 @@ export default function HomePage() {
     highlightTimerRef.current = setTimeout(() => setHighlightedMsgId(null), 1500);
   }, []);
 
+  const handleEditMessage = useCallback(async (messageId, newContent) => {
+    try {
+      const data = await api(`/api/chat/messages/${encodeURIComponent(messageId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ content: newContent }),
+      });
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? { ...m, content: data.content, editedAt: data.editedAt }
+            : m
+        )
+      );
+    } catch {
+      // Ignore transient error; next sync restores server state
+    }
+  }, []);
+
+  const handleDeleteMessage = useCallback(async (messageId) => {
+    if (typeof window !== 'undefined' && !window.confirm('Delete this message?')) return;
+    try {
+      const data = await api(`/api/chat/messages/${encodeURIComponent(messageId)}`, {
+        method: 'DELETE',
+      });
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? { ...m, content: '', attachment: null, deletedAt: data.deletedAt }
+            : m
+        )
+      );
+    } catch {
+      // Ignore transient error
+    }
+  }, []);
+
   const handleMessagesScroll = useCallback(() => {
     const el = messagesContainerRef.current;
     if (!el) return;
@@ -1826,6 +1878,8 @@ export default function HomePage() {
                       onImageClick={setLightboxImage}
                       onReply={handleReplyMessage}
                       onJumpToMessage={handleJumpToMessage}
+                      onEdit={handleEditMessage}
+                      onDelete={handleDeleteMessage}
                     />
                   </Fragment>
                 );
