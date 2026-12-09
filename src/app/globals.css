@@ -1800,3 +1800,106 @@ th {
     padding-bottom: 6px;
   }
 }
+
+/* ---------- Phase 1: Reconnection, Pagination & Skeletons ---------- */
+.chat-card {
+  position: relative;
+}
+
+.reconnecting-banner {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  padding: 5px 12px;
+  flex-shrink: 0;
+}
+
+.loading-older-pill {
+  align-self: center;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.new-messages-pill {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--accent);
+  color: var(--accent-text);
+  border: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  z-index: 15;
+}
+
+.delete-failed-btn {
+  margin-left: 6px;
+  opacity: 0.85;
+}
+
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--surface) 25%, var(--surface-hover) 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: senditShimmer 1.3s infinite linear;
+  border-radius: 12px;
+}
+
+.skeleton-title {
+  height: 36px;
+  width: 55%;
+  margin: 0 auto 8px;
+}
+
+.skeleton-input {
+  height: 44px;
+  width: 100%;
+}
+
+.skeleton-btn {
+  height: 44px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.msg-skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 0;
+  margin-top: auto;
+}
+
+.skeleton-bubble {
+  height: 48px;
+  width: 58%;
+  border-radius: 16px;
+}
+
+.skeleton-bubble.own {
+  align-self: flex-end;
+  width: 46%;
+}
+
+@keyframes senditShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}

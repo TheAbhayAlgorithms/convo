@@ -202,6 +202,8 @@ export default function HomePage() {
   const pollInFlightRef = useRef(false);
   const lastTypingSentRef = useRef(0);
   const typingStopTimerRef = useRef(null);
+  const messagesRef = useRef([]);
+  messagesRef.current = messages;
   const isNearBottomRef = useRef(true);
   const readTimerRef = useRef(null);
   const convChannelRef = useRef(null);
@@ -406,7 +408,7 @@ export default function HomePage() {
     if (isIncremental && lastSyncedIdRef.current > 0) {
       url = `/api/chat/messages?${baseQuery}&afterId=${lastSyncedIdRef.current}&limit=50`;
     } else if (isOlder) {
-      const oldestNumeric = messages.find((m) => typeof m.id === 'number')?.id;
+      const oldestNumeric = messagesRef.current.find((m) => typeof m.id === 'number')?.id;
       if (!oldestNumeric) return;
       setLoadingOlder(true);
       url = `/api/chat/messages?${baseQuery}&beforeId=${oldestNumeric}&limit=30`;
@@ -494,15 +496,20 @@ export default function HomePage() {
       setLoadingMessages(false);
       setLoadingOlder(false);
     }
-  }, [scrollToBottom, markTargetRead, fireNotification, user?.userId, messages, realtimeInfo.enabled]);
+  }, [scrollToBottom, markTargetRead, fireNotification, user?.userId, realtimeInfo.enabled]);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         await loadBootstrap();
-      } catch {
-        if (active) setUser(null);
+      } catch (err) {
+        if (active && err.status === 401) {
+          try { localStorage.removeItem(SIDEBAR_CACHE_KEY); } catch {}
+          setUser(null);
+        } else if (active) {
+          setUser(null);
+        }
       } finally {
         if (active) setCheckingAuth(false);
       }
@@ -512,60 +519,325 @@ export default function HomePage() {
     };
   }, [loadBootstrap]);
 
+  // Initial load on conversation switch (only depends on user.userId + activeTarget)
   useEffect(() => {
     activeTargetRef.current = activeTarget;
     lastSyncedIdRef.current = 0;
+    setNewMsgCount(0);
+    setHasMoreMessages(false);
+    isNearBottomRef.current = true;
+    realtimeTypingRef.current.clear();
     setTypingUsers([]);
     setReadReceipts({ peerLastReadId: 0, groupReads: [] });
-    if (!user || !activeTarget) {
+    if (!user?.userId || !activeTarget) {
       setMessages([]);
       return;
     }
-    loadMessages(activeTarget, false).catch(() => {});
-  }, [user, activeTarget, loadMessages]);
+    loadMessages(activeTarget, 'initial').catch(() => {});
+  }, [user?.userId, activeTarget, loadMessages]);
 
-  // Fast incremental message sync (1.2s) + presence/groups refresh (6s) without overlapping
+  // Helper to apply sidebar_message realtime event without re-fetching bootstrap
+  const applySidebarMessage = useCallback(
+    ({ targetType, targetId, message }) => {
+      if (!message) return;
+      const curr = activeTargetRef.current;
+      const isTabVisible = typeof document !== 'undefined' && document.visibilityState === 'visible';
+      const isOpen = isTabVisible && curr?.type === targetType && curr?.id === targetId;
+      const myIdLower = (user?.userId || '').toLowerCase();
+      const isFromMe = String(message.senderId || '').toLowerCase() === myIdLower;
+
+      const preview = {
+        id: message.id,
+        senderId: message.senderId,
+        senderName: message.senderName || message.senderId,
+        content: message.content || '',
+        attachmentName: message.attachment?.name || null,
+        attachmentType: message.attachment?.mimeType || null,
+        createdAt: message.createdAt,
+      };
+
+      if (targetType === 'group') {
+        setGroups((prev) => {
+          const updated = prev.map((g) => {
+            if (g.id !== targetId) return g;
+            return {
+              ...g,
+              lastMessage: preview,
+              unreadCount: !isFromMe && !isOpen ? (g.unreadCount || 0) + 1 : 0,
+            };
+          });
+          return updated.sort((a, b) =>
+            (b.lastMessage?.createdAt || b.createdAt || '').localeCompare(
+              a.lastMessage?.createdAt || a.createdAt || ''
+            )
+          );
+        });
+      } else {
+        setUsers((prev) => {
+          const updated = prev.map((u) => {
+            if (u.userId.toLowerCase() !== String(targetId).toLowerCase()) return u;
+            return {
+              ...u,
+              lastMessage: preview,
+              unreadCount: !isFromMe && !isOpen ? (u.unreadCount || 0) + 1 : 0,
+            };
+          });
+          return updated.sort((a, b) => {
+            const ta = a.lastMessage?.createdAt || '';
+            const tb = b.lastMessage?.createdAt || '';
+            if (ta !== tb) return tb.localeCompare(ta);
+            return a.displayName.localeCompare(b.displayName);
+          });
+        });
+      }
+
+      if (!isFromMe && !isOpen) {
+        const key = `${targetType}:${targetId}`;
+        setUnreadMap((prev) => ({ ...prev, [key]: (prev[key] || 0) + 1 }));
+        fireNotification(
+          message.id,
+          targetType === 'group' ? targetId : message.senderName || message.senderId,
+          formatPreviewText(preview, user?.userId || '', targetType === 'group'),
+          { type: targetType, id: targetId }
+        );
+      }
+    },
+    [user?.userId, fireNotification]
+  );
+
+  // One Supabase Realtime subscription for sidebar updates
   useEffect(() => {
-    if (!user) return;
+    if (!user?.userId || !realtimeInfo.enabled || !realtimeInfo.userChannel) return;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    const ch = supabase
+      .channel(realtimeInfo.userChannel)
+      .on('broadcast', { event: 'sidebar_message' }, ({ payload }) => {
+        if (payload) applySidebarMessage(payload);
+      })
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setReconnecting(true);
+        } else if (status === 'SUBSCRIBED') {
+          setReconnecting(false);
+        }
+      });
+
+    userChannelRef.current = ch;
+    return () => {
+      supabase.removeChannel(ch);
+      if (userChannelRef.current === ch) userChannelRef.current = null;
+    };
+  }, [user?.userId, realtimeInfo.enabled, realtimeInfo.userChannel, applySidebarMessage]);
+
+  // Resolve realtime channel name for the currently open conversation
+  const activeConvChannelName = useMemo(() => {
+    if (!activeTarget) return null;
+    if (activeTarget.type === 'group') {
+      return groups.find((g) => g.id === activeTarget.id)?.realtimeChannel || null;
+    }
+    return users.find((u) => u.userId === activeTarget.id)?.realtimeChannel || null;
+  }, [activeTarget, groups, users]);
+
+  // One Supabase Realtime subscription for the active conversation (messages, reads, ephemeral typing)
+  useEffect(() => {
+    if (!user?.userId || !realtimeInfo.enabled || !activeConvChannelName || !activeTarget) return;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    const targetSnapshot = activeTarget;
+    const myIdLower = user.userId.toLowerCase();
+
+    const ch = supabase
+      .channel(activeConvChannelName, { config: { broadcast: { self: false } } })
+      .on('broadcast', { event: 'message' }, ({ payload }) => {
+        const msg = payload?.message;
+        if (!msg) return;
+        if (msg.id > lastSyncedIdRef.current) lastSyncedIdRef.current = msg.id;
+        setMessages((prev) => mergeAndSortMessages(prev, [msg]));
+
+        if (String(msg.senderId || '').toLowerCase() !== myIdLower) {
+          if (document.visibilityState === 'visible') {
+            markTargetRead(user.userId, targetSnapshot, msg.id);
+          } else {
+            fireNotification(
+              msg.id,
+              msg.senderName || msg.senderId,
+              msg.content || (msg.attachment?.mimeType?.startsWith('image/') ? 'Photo' : msg.attachment?.name || 'File'),
+              targetSnapshot
+            );
+          }
+          if (isNearBottomRef.current) {
+            scrollToBottom();
+          } else {
+            setNewMsgCount((c) => c + 1);
+          }
+        } else if (isNearBottomRef.current) {
+          scrollToBottom();
+        }
+      })
+      .on('broadcast', { event: 'read' }, ({ payload }) => {
+        if (!payload?.userId) return;
+        if (String(payload.userId).toLowerCase() === myIdLower) return;
+        const readId = Number(payload.lastReadId || 0);
+        if (targetSnapshot.type === 'dm') {
+          setReadReceipts((prev) => ({
+            ...prev,
+            peerLastReadId: Math.max(prev.peerLastReadId || 0, readId),
+          }));
+        } else {
+          setReadReceipts((prev) => {
+            const list = prev.groupReads || [];
+            const idx = list.findIndex(
+              (r) => String(r.userId).toLowerCase() === String(payload.userId).toLowerCase()
+            );
+            if (idx >= 0) {
+              const next = list.slice();
+              next[idx] = {
+                ...next[idx],
+                lastReadId: Math.max(next[idx].lastReadId || 0, readId),
+              };
+              return { ...prev, groupReads: next };
+            }
+            return {
+              ...prev,
+              groupReads: [
+                ...list,
+                { userId: payload.userId, displayName: payload.displayName || payload.userId, lastReadId: readId },
+              ],
+            };
+          });
+        }
+      })
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (!payload?.userId) return;
+        if (String(payload.userId).toLowerCase() === myIdLower) return;
+        const uid = String(payload.userId);
+        if (payload.isTyping) {
+          realtimeTypingRef.current.set(uid, {
+            userId: uid,
+            displayName: payload.displayName || uid,
+            expiresAt: Date.now() + 3200,
+          });
+        } else {
+          realtimeTypingRef.current.delete(uid);
+        }
+        setTypingUsers(Array.from(realtimeTypingRef.current.values()));
+      })
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setReconnecting(true);
+        } else if (status === 'SUBSCRIBED') {
+          setReconnecting(false);
+          if (lastSyncedIdRef.current > 0) {
+            loadMessages(targetSnapshot, 'incremental').catch(() => {});
+          }
+        }
+      });
+
+    convChannelRef.current = ch;
+    return () => {
+      supabase.removeChannel(ch);
+      if (convChannelRef.current === ch) convChannelRef.current = null;
+    };
+  }, [
+    user?.userId,
+    realtimeInfo.enabled,
+    activeConvChannelName,
+    activeTarget,
+    markTargetRead,
+    fireNotification,
+    scrollToBottom,
+    loadMessages,
+  ]);
+
+  // Sweep expired ephemeral typing indicators every 1s
+  useEffect(() => {
+    if (!realtimeInfo.enabled) return;
+    typingSweepTimerRef.current = setInterval(() => {
+      const now = Date.now();
+      let changed = false;
+      for (const [k, v] of realtimeTypingRef.current.entries()) {
+        if (v.expiresAt <= now) {
+          realtimeTypingRef.current.delete(k);
+          changed = true;
+        }
+      }
+      if (changed) {
+        setTypingUsers(Array.from(realtimeTypingRef.current.values()));
+      }
+    }, 1000);
+    return () => clearInterval(typingSweepTimerRef.current);
+  }, [realtimeInfo.enabled]);
+
+  // Smart sync: presence heartbeat (10s) when Realtime is active, or 1.5s incremental fallback when Realtime is not configured
+  useEffect(() => {
+    if (!user?.userId) return;
     let tick = 0;
+    const intervalMs = realtimeInfo.enabled ? 10000 : 1500;
     const timer = setInterval(async () => {
       if (pollInFlightRef.current) return;
       pollInFlightRef.current = true;
       tick += 1;
       try {
-        if (activeTargetRef.current) {
-          await loadMessages(activeTargetRef.current, true);
-        }
-        if (tick % 5 === 0) {
+        if (!realtimeInfo.enabled) {
+          if (activeTargetRef.current) {
+            await loadMessages(activeTargetRef.current, 'incremental');
+          }
+          if (tick % 4 === 0) {
+            await loadBootstrap();
+          }
+        } else {
           await loadBootstrap();
         }
+        setReconnecting(false);
       } catch (err) {
         if (err.status === 401) {
           setUser(null);
           setLoginError('Your session ended. Please sign in again.');
+        } else {
+          setReconnecting(true);
         }
       } finally {
         pollInFlightRef.current = false;
       }
-    }, 1200);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [user, loadBootstrap, loadMessages]);
+  }, [user?.userId, realtimeInfo.enabled, loadBootstrap, loadMessages]);
 
-  // Mark active conversation read when tab becomes visible
+  // Reconnection on network online/offline and tab visibility catch-up
   useEffect(() => {
-    if (!user) return;
-    const onVisChange = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        activeTargetRef.current &&
-        lastSyncedIdRef.current > 0
-      ) {
-        markTargetRead(user.userId, activeTargetRef.current, lastSyncedIdRef.current);
+    if (!user?.userId || typeof window === 'undefined') return;
+    const onOffline = () => setReconnecting(true);
+    const syncNow = async () => {
+      setReconnecting(false);
+      try {
+        await loadBootstrap();
+        if (activeTargetRef.current) {
+          await loadMessages(activeTargetRef.current, 'incremental');
+        }
+      } catch {
+        setReconnecting(true);
       }
     };
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncNow();
+        if (activeTargetRef.current && lastSyncedIdRef.current > 0) {
+          markTargetRead(user.userId, activeTargetRef.current, lastSyncedIdRef.current);
+        }
+      }
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', syncNow);
     document.addEventListener('visibilitychange', onVisChange);
-    return () => document.removeEventListener('visibilitychange', onVisChange);
-  }, [user, markTargetRead]);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', syncNow);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [user?.userId, loadBootstrap, loadMessages, markTargetRead]);
 
   // Phone back gesture returns from active chat to chat list
   useEffect(() => {
@@ -607,6 +879,16 @@ export default function HomePage() {
   };
 
   const handleLogout = async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (supabase) {
+      if (convChannelRef.current) supabase.removeChannel(convChannelRef.current);
+      if (userChannelRef.current) supabase.removeChannel(userChannelRef.current);
+    }
+    convChannelRef.current = null;
+    userChannelRef.current = null;
+    clearTimeout(readTimerRef.current);
+    clearTimeout(typingStopTimerRef.current);
+    try { localStorage.removeItem(SIDEBAR_CACHE_KEY); } catch {}
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
     setUsers([]);
@@ -614,6 +896,7 @@ export default function HomePage() {
     setGroupInvites([]);
     setMessages([]);
     setActiveTarget(null);
+    setRealtimeInfo({ enabled: false, userChannel: null });
     setLoginError('');
   };
 
@@ -774,17 +1057,34 @@ export default function HomePage() {
     resizeTextarea();
   }, [draft, resizeTextarea]);
 
-  const sendTypingSignal = useCallback((target, isTyping) => {
-    if (!target) return;
-    const payload =
-      target.type === 'group'
-        ? { groupId: target.id, isTyping }
-        : { recipientId: target.id, isTyping };
-    api('/api/chat/typing', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }).catch(() => {});
-  }, []);
+  const sendTypingSignal = useCallback(
+    (target, isTyping) => {
+      if (!target) return;
+      if (realtimeInfo.enabled && convChannelRef.current && user?.userId) {
+        convChannelRef.current
+          .send({
+            type: 'broadcast',
+            event: 'typing',
+            payload: {
+              userId: user.userId,
+              displayName: user.displayName,
+              isTyping,
+            },
+          })
+          .catch(() => {});
+        return;
+      }
+      const payload =
+        target.type === 'group'
+          ? { groupId: target.id, isTyping }
+          : { recipientId: target.id, isTyping };
+      api('/api/chat/typing', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+    },
+    [realtimeInfo.enabled, user?.userId, user?.displayName]
+  );
 
   const notifyTyping = useCallback(() => {
     const target = activeTargetRef.current;
@@ -903,11 +1203,13 @@ export default function HomePage() {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      if (message.id > lastSyncedIdRef.current) {
+      if (lastSyncedIdRef.current === 0 || message.id === lastSyncedIdRef.current + 1) {
         lastSyncedIdRef.current = message.id;
       }
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? message : m)));
-      loadBootstrap().catch(() => {});
+      setMessages((prev) => mergeAndSortMessages(prev, [message], tempId));
+      if (!realtimeInfo.enabled) {
+        loadBootstrap().catch(() => {});
+      }
       return true;
     } catch (err) {
       if (err.status === 401) {
@@ -987,8 +1289,42 @@ export default function HomePage() {
     });
   };
 
+  const sendContentRef = useRef(null);
+  sendContentRef.current = sendContent;
+
+  const handleRetryMessage = useCallback((msg) => {
+    sendContentRef.current?.(msg.content, msg.attachment, msg.id);
+  }, []);
+
+  const handleDeleteFailedMessage = useCallback((tempId) => {
+    setMessages((prev) => prev.filter((m) => m.id !== tempId));
+  }, []);
+
+  const handleMessagesScroll = useCallback(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distFromBottom < 100;
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom && newMsgCount > 0) {
+      setNewMsgCount(0);
+    }
+    if (el.scrollTop < 60 && hasMoreMessages && !loadingOlder && activeTargetRef.current) {
+      loadMessages(activeTargetRef.current, 'older').catch(() => {});
+    }
+  }, [hasMoreMessages, loadingOlder, loadMessages, newMsgCount]);
+
   if (checkingAuth) {
-    return <section className="auth-screen" />;
+    return (
+      <section className="auth-screen">
+        <div className="auth-card skeleton-card" aria-busy="true" aria-label="Loading SendIt">
+          <div className="skeleton skeleton-title" />
+          <div className="skeleton skeleton-input" />
+          <div className="skeleton skeleton-input" />
+          <div className="skeleton skeleton-btn" />
+        </div>
+      </section>
+    );
   }
 
   if (!user) {
@@ -1352,101 +1688,67 @@ export default function HomePage() {
         </header>
 
         <div className="chat-card">
-          <div ref={messagesContainerRef} className="messages-container">
+          {reconnecting ? (
+            <div className="reconnecting-banner" role="status">
+              Reconnecting...
+            </div>
+          ) : null}
+          <div
+            ref={messagesContainerRef}
+            className="messages-container"
+            onScroll={handleMessagesScroll}
+          >
+            {loadingOlder ? (
+              <div className="loading-older-pill">Loading older messages...</div>
+            ) : null}
             {!activeTarget ? (
               <div className="empty-state">No groups or users available to chat with yet.</div>
+            ) : loadingMessages && messages.length === 0 ? (
+              <div className="msg-skeleton-list" aria-busy="true" aria-label="Loading messages">
+                <div className="skeleton skeleton-bubble" />
+                <div className="skeleton skeleton-bubble own" />
+                <div className="skeleton skeleton-bubble" />
+              </div>
             ) : messages.length === 0 ? null : (
               messages.map((msg) => {
                 const isOwn =
                   String(msg.senderId || '').toLowerCase() ===
                   String(user.userId || '').toLowerCase();
-                const initials = (msg.senderName || msg.senderId || '?')
-                  .split(/\s+/)
-                  .map((p) => p[0])
-                  .join('')
-                  .slice(0, 2)
-                  .toUpperCase();
-                const timeStr = new Date(msg.createdAt).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                });
-
+                let statusLabel = 'Sent';
+                if (isOwn && typeof msg.id === 'number') {
+                  if (activeTarget?.type === 'group') {
+                    const readers = (readReceipts.groupReads || [])
+                      .filter((r) => r.lastReadId >= msg.id)
+                      .map((r) => r.displayName);
+                    statusLabel = readers.length > 0 ? `Read by ${readers.join(', ')}` : 'Sent';
+                  } else if (readReceipts.peerLastReadId >= msg.id) {
+                    statusLabel = 'Read';
+                  }
+                }
                 return (
-                  <div key={msg.id} className={`msg-row${isOwn ? ' own' : ''}`}>
-                    <div className="msg-avatar">{initials}</div>
-                    <div className="msg-bubble-wrap">
-                      <div className="msg-meta">
-                        <span className="msg-sender">{isOwn ? 'You' : msg.senderName}</span>
-                        <span className="msg-time">{timeStr}</span>
-                      </div>
-                      {msg.attachment ? (
-                        msg.attachment.mimeType?.startsWith('image/') ? (
-                          <img
-                            src={msg.attachment.dataUrl}
-                            alt={msg.attachment.name}
-                            className="msg-image"
-                            onLoad={scrollToBottom}
-                            onClick={() =>
-                              setLightboxImage({
-                                url: msg.attachment.dataUrl,
-                                name: msg.attachment.name,
-                              })
-                            }
-                          />
-                        ) : (
-                          <a
-                            href={msg.attachment.dataUrl}
-                            download={msg.attachment.name}
-                            className="msg-file-card"
-                          >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
-                              <path d="M14 2v6h6" />
-                            </svg>
-                            <span className="msg-file-name">{msg.attachment.name}</span>
-                          </a>
-                        )
-                      ) : null}
-                      {msg.content ? (
-                        <div className={`msg-bubble${isEmojiOnly(msg.content) ? ' emoji-only' : ''}`}>
-                          {msg.content}
-                        </div>
-                      ) : null}
-                      {isOwn ? (
-                        <div className={`msg-status${msg.status === 'failed' ? ' failed' : ''}`}>
-                          {msg.status === 'sending' ? (
-                            'Sending...'
-                          ) : msg.status === 'failed' ? (
-                            <>
-                              <span>Failed</span>
-                              <button
-                                type="button"
-                                className="retry-btn"
-                                onClick={() => sendContent(msg.content, msg.attachment, msg.id)}
-                              >
-                                Retry
-                              </button>
-                            </>
-                          ) : activeTarget?.type === 'group' ? (
-                            (() => {
-                              const readers = (readReceipts.groupReads || [])
-                                .filter((r) => typeof msg.id === 'number' && r.lastReadId >= msg.id)
-                                .map((r) => r.displayName);
-                              return readers.length > 0 ? `Read by ${readers.join(', ')}` : 'Sent';
-                            })()
-                          ) : typeof msg.id === 'number' && readReceipts.peerLastReadId >= msg.id ? (
-                            'Read'
-                          ) : (
-                            'Sent'
-                          )}
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
+                  <MessageRow
+                    key={msg.id}
+                    msg={msg}
+                    isOwn={isOwn}
+                    statusLabel={statusLabel}
+                    onRetry={handleRetryMessage}
+                    onDeleteFailed={handleDeleteFailedMessage}
+                    onImageLoad={scrollToBottom}
+                    onImageClick={setLightboxImage}
+                  />
                 );
               })
             )}
           </div>
+          {newMsgCount > 0 ? (
+            <button
+              type="button"
+              className="new-messages-pill"
+              onClick={scrollToBottom}
+            >
+              ↓ {newMsgCount} new {newMsgCount === 1 ? 'message' : 'messages'}
+            </button>
+          ) : null}
 
           <div className="typing-bar">
             {typingUsers.length === 1
