@@ -1,60 +1,70 @@
 # SendIt
 
-An invite-only, login-only private chat and groups application. Only users explicitly added by an administrator can sign in using a unique **User ID** and **PIN / Access Code**—there is no self-registration or "Create Account" flow.
+An invite-only, login-only private 1-on-1 chat and groups application built with **Next.js 16**, **React 19**, and **PostgreSQL / Supabase**. Only users explicitly added by an administrator can sign in using a unique **User ID** and **PIN / Access Code**—there is no self-registration or "Create Account" flow.
 
 ---
 
 ## Features
 
-- **Login-Only Authentication**: No sign-up or registration endpoints. Users sign in with an admin-issued `userId` and `pin` (hashed with `crypto.scryptSync` + per-user random salt).
+- **Login-Only Authentication**: No sign-up endpoints. Users sign in with an admin-issued `userId` and `pin` (hashed with `crypto.scryptSync` + per-user random salt).
 - **Admin Console (`/admin`)**:
   - Protected by `ADMIN_SECRET` (or auto-generated `data/admin.secret` locally).
   - Add approved users with auto-generated (`USR-XXXX` / 6-digit PIN) or custom User IDs and PINs.
-  - One-click copy of issued credentials, live online/offline status, last seen timestamps.
-  - **Reset PIN** (generates a new PIN, invalidates existing sessions, and disconnects active sockets).
-  - **Enable / Disable** or **Delete** users with immediate session revocation.
-- **Real-Time 1-on-1 Chat**:
-  - WebSocket (`/ws`) delivery with typing indicators, online presence dots, unread badges, and 25-second proxy keepalive heartbeats.
-  - Automatic HTTP polling fallback (`GET`/`POST /api/chat/messages`) for serverless hosts like Vercel.
-- **Database Persistence**:
-  - **PostgreSQL (`DATABASE_URL`)**: Automatically used when `DATABASE_URL` is set (e.g., Supabase Pooler) for persistent production storage.
-  - **SQLite (`node:sqlite`)**: Used automatically for local development when `DATABASE_URL` is not set (with a pure-JS JSON fallback if `node:sqlite` is unavailable).
-- **UI**: Matte black & lime-lemon interface with a persistent **Dark / Light** theme toggle.
+  - Copy credentials, view online status & last seen, **Reset PIN** (revokes old sessions), **Enable / Disable**, or **Delete** users.
+- **1-on-1 Chats & Invite-Only Groups**:
+  - Direct messages and private groups with **Accept / Decline** invites.
+  - Pending users and non-members are blocked on the server (`403`) from reading, sending, reacting, searching, or receiving group messages, files, previews, or realtime events.
+  - Group Info panel lists **Admins → Members → Pending** with `(You)` badge, rename, add/remove members, and leave (auto-promoting longest-standing member if the last admin leaves).
+- **Rich Messaging**:
+  - Instant optimistic sending with **Retry** / **Delete** on failure, deterministic `(createdAt, id)` ordering, and `limit=30` cursor pagination (`beforeId`).
+  - Date separators (`Today`, `Yesterday`, date) and 5-minute message grouping.
+  - **Replies** (desktop hover button & mobile swipe-right, quoted preview, tap to jump & highlight).
+  - **Edit & Soft-Delete** own messages (`(edited)`, `"This message was deleted"`, server/DB ownership checks).
+  - **Emoji Reactions** (one per emoji per user, counts, realtime sync).
+  - **Search** across joined sidebar chats and within the active conversation.
+  - **Attachments & Profile Photos**: 5 MB (`MAX_ATTACHMENT_BYTES`) limit enforced on client and server, private HMAC-signed attachment URLs, and avatar upload/crop/remove with initial-letter fallback.
+- **Realtime & Reconnection**:
+  - Supabase Realtime Broadcast over server-issued HMAC-signed channel topics (1 sidebar channel + 1 active conversation channel) with ephemeral 3-second typing indicators and automatic incremental `afterId` fallback when Supabase Realtime env vars are unset.
+  - `"Reconnecting..."` banner on disconnect and automatic catch-up on reconnect or tab visibility.
+- **Responsive UI & Installable PWA**:
+  - Dark & Light themes, Source Serif 4 typography, mobile layout (`< 768px`) with 44px touch targets and safe-area support.
+  - Static-only service worker (`public/sw.js`) and web app manifest (`public/manifest.webmanifest`)—never caches `/api/*`, messages, or private files.
 
 ---
 
 ## Tech Stack
 
-- **Runtime**: Node.js (`22.x`)
-- **Backend**: Express 5 (`express`), WebSockets (`ws`), PostgreSQL (`pg`), built-in `node:sqlite`
-- **Frontend**: Static HTML, CSS, and vanilla JavaScript (`public/`)
-- **Testing**: Node.js built-in test runner (`node:test`)
+- **Framework**: Next.js 16 (`^16.0.0`, App Router), React 19 (`^19.0.0`)
+- **Database**: PostgreSQL via `pg` (`DATABASE_URL` / Supabase Pooler), with local `node:sqlite` / `json-db.js` fallback when `DATABASE_URL` is unset
+- **Realtime**: `@supabase/supabase-js` (`^2.120.0`) Broadcast channels
+- **Testing**: Node.js built-in test runner (`node --test`)
 
 ---
 
 ## Project Structure
 
 ```text
-├── api/
-│   └── index.js              # Vercel serverless entrypoint (restores rewritten /api/* paths)
+├── migrations/
+│   ├── 001_indexes_and_perf.sql   # Functional & composite indexes
+│   ├── 002_replies.sql            # reply_to_id column & index
+│   ├── 003_edit_delete.sql        # edited_at & deleted_at columns
+│   ├── 004_reactions.sql          # message_reactions table
+│   └── 005_profile_photos.sql     # users avatar columns
 ├── public/
-│   ├── index.html            # User login & 1-on-1 chat interface
-│   ├── app.js                # Chat client, WebSocket + HTTP polling fallback, theme toggle
-│   ├── admin.html            # Admin console UI
-│   ├── admin.js              # Admin console client logic
-│   ├── styles.css            # Dark/Light theme styles
-│   ├── design-showcase.html  # Standalone pure HTML/CSS UI showcase
-│   └── design-showcase.css   # Standalone showcase stylesheet
+│   ├── logo.png
+│   ├── manifest.webmanifest       # PWA manifest
+│   └── sw.js                      # Static-only service worker
 ├── src/
-│   ├── createApp.js          # Express routes, auth middleware, WebSocket server
-│   ├── auth.js               # scrypt PIN hashing, session tokens, admin secret resolution
-│   ├── db.js                 # Unified async adapter (PostgreSQL / SQLite / JSON fallback)
-│   └── json-db.js            # Pure-JS JSON-file fallback store
-├── tests/
-│   └── app.test.js           # Integration tests
-├── server.js                 # Local / persistent Node server entrypoint
-├── vercel.json               # Vercel routing configuration
-└── package.json
+│   ├── app/
+│   │   ├── admin/page.jsx         # Admin console UI
+│   │   ├── api/                   # Auth, Admin, Chat, Attachments, Profile, Healthz APIs
+│   │   ├── globals.css
+│   │   ├── layout.js
+│   │   └── page.jsx               # Main chat SPA
+│   ├── components/                # Avatar, AvatarCropModal, EyeMorph, MessageRow, OtpInput, ThemeToggle
+│   └── lib/                       # auth.js, config.js, db.js, json-db.js, realtime-client.js, realtime-server.js
+└── tests/
+    └── app.test.js
 ```
 
 ---
@@ -66,11 +76,16 @@ An invite-only, login-only private chat and groups application. Only users expli
    npm install
    ```
 
-2. **Start the server**:
+2. **Start development server**:
    ```bash
+   npm run dev
+   ```
+   Or build and run in production mode:
+   ```bash
+   npm run build
    npm start
    ```
-   The terminal will print the server URL, Admin Console URL (`/admin`), and the Admin Key (saved in `data/admin.secret` if `ADMIN_SECRET` is not set).
+   Open `http://localhost:3000` for chat and `http://localhost:3000/admin` for the Admin Console (if `ADMIN_SECRET` is unset locally, the key is stored in `data/admin.secret`).
 
 3. **Run tests**:
    ```bash
@@ -81,44 +96,44 @@ An invite-only, login-only private chat and groups application. Only users expli
 
 ## Environment Variables
 
-| Variable | Required | Default | Description |
+| Variable | Required | Type in Vercel | Description |
 | --- | --- | --- | --- |
-| `ADMIN_SECRET` | Recommended | Auto-generated in `data/admin.secret` | Password required to unlock `/admin`. |
-| `DATABASE_URL` | For Vercel / Postgres | Local SQLite (`data/sendit.db`) | PostgreSQL connection URI (e.g., Supabase Session/Transaction Pooler). |
-| `PORT` | No | `3000` | HTTP server port (local / persistent hosts). |
-| `HOST` | No | `0.0.0.0` | Network interface to bind. |
+| `ADMIN_SECRET` | Yes (prod) | Secret | Password required to unlock `/admin` and sign attachment/realtime tokens. |
+| `DATABASE_URL` | Yes (prod) | Secret | Supabase PostgreSQL **Session/Transaction Pooler** URI (`...pooler.supabase.com...`). |
+| `NEXT_PUBLIC_SUPABASE_URL` | For Realtime | Config | Supabase Project URL (`https://<ref>.supabase.co`). |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | For Realtime | Config | Supabase `anon` public key (safe for browser). |
+| `SUPABASE_SERVICE_ROLE_KEY` | Recommended for Realtime | Secret | Server-only Supabase service role key for publishing Realtime broadcasts (never exposed to browser). |
 
 ---
 
-## Deploying to Vercel (with Supabase)
+## Database Migrations (Supabase)
 
-1. **Database (Supabase)**:
-   - In Supabase, open **Connect → Session pooler** (or **Transaction pooler**) and copy the PostgreSQL URI (`...pooler.supabase.com...`).
-   - *(Note: Do not use the Direct `db.*.supabase.co` URI on Vercel, as it is IPv6-only.)*
-2. **Vercel Environment Variables**:
-   - `ADMIN_SECRET`: Your chosen admin password for `/admin`.
-   - `DATABASE_URL`: Your Supabase Pooler connection URI.
-3. **Build Settings**:
-   - Leave **Framework Preset** as `Other` and **Output Directory** empty/default so Vercel builds both `public/` and `api/index.js` via `vercel.json`.
-4. **Deploy**: Push to `main` (or click **Redeploy** after updating environment variables).
+Run these idempotent SQL migrations in order in your **Supabase SQL Editor** (none delete or reset existing data):
 
-> **Note**: For native WebSockets (`/ws`) without HTTP polling, you can deploy this repository directly to a persistent Node.js host such as **Render** or **Railway**.
+1. `migrations/001_indexes_and_perf.sql`
+2. `migrations/002_replies.sql`
+3. `migrations/003_edit_delete.sql`
+4. `migrations/004_reactions.sql`
+5. `migrations/005_profile_photos.sql`
 
 ---
 
-## API Endpoints
+## Deploying to Vercel
 
-- `GET /healthz` — Health check (`{ "ok": true }`)
-- `POST /api/auth/login` — User login (`{ userId, pin }`)
-- `POST /api/auth/logout` — User logout
-- `GET /api/auth/me` — Current authenticated user
-- `POST /api/admin/login` — Admin login (`{ secret }`)
-- `POST /api/admin/logout` — Admin logout
-- `GET /api/admin/users` — List all users and presence
-- `POST /api/admin/users` — Create user and issue User ID + PIN
-- `PATCH /api/admin/users/:userId` — Update display name or enable/disable user
-- `POST /api/admin/users/:userId/reset-pin` — Reset PIN and revoke active sessions
-- `DELETE /api/admin/users/:userId` — Delete user
-- `GET /api/chat/bootstrap` — Load current user and active contacts
-- `GET /api/chat/messages?dmWith=<userId>` — Fetch 1-on-1 message history
-- `POST /api/chat/messages` — Send a 1-on-1 message (HTTP fallback)
+1. Set **Framework Preset** to **Next.js** (default).
+2. Add the environment variables listed above in **Project Settings → Environment Variables**.
+3. Apply the 5 SQL migrations in Supabase SQL Editor.
+4. Deploy (`git push` or **Redeploy** in Vercel).
+
+---
+
+## Publishing a GitHub Release (`v1.0.0`)
+
+```bash
+git add .
+git commit -m "Release v1.0.0"
+git tag -a v1.0.0 -m "SendIt v1.0.0"
+git push origin main --follow-tags
+```
+
+Then on GitHub, go to **Releases → Draft a new release**, choose tag `v1.0.0`, enter title `SendIt v1.0.0`, and click **Publish release** (or run `gh release create v1.0.0 --generate-notes`).
