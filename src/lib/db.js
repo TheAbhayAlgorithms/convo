@@ -83,10 +83,17 @@ function createPostgresAdapter(connectionString) {
             group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
             user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
             status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
+            role TEXT NOT NULL DEFAULT 'member',
             invited_by TEXT,
             created_at TEXT NOT NULL,
             PRIMARY KEY (group_id, user_id)
           );
+
+          ALTER TABLE group_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+          UPDATE group_members gm
+          SET role = 'admin'
+          FROM groups g
+          WHERE LOWER(gm.group_id) = LOWER(g.id) AND LOWER(gm.user_id) = LOWER(g.created_by) AND gm.role = 'member';
 
           CREATE TABLE IF NOT EXISTS messages (
             id SERIAL PRIMARY KEY,
@@ -258,6 +265,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       group_id TEXT NOT NULL COLLATE NOCASE,
       user_id TEXT NOT NULL COLLATE NOCASE,
       status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
+      role TEXT NOT NULL DEFAULT 'member',
       invited_by TEXT,
       created_at TEXT NOT NULL,
       PRIMARY KEY (group_id, user_id),
@@ -337,6 +345,19 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
   if (!msgCols.some((c) => c.name === 'attachment_id')) {
     db.exec('ALTER TABLE messages ADD COLUMN attachment_id TEXT;');
+  }
+
+  const gmCols = db.prepare('PRAGMA table_info(group_members)').all();
+  if (!gmCols.some((c) => c.name === 'role')) {
+    db.exec("ALTER TABLE group_members ADD COLUMN role TEXT NOT NULL DEFAULT 'member';");
+    db.exec(`
+      UPDATE group_members
+      SET role = 'admin'
+      WHERE EXISTS (
+        SELECT 1 FROM groups g
+        WHERE g.id = group_members.group_id AND g.created_by = group_members.user_id
+      );
+    `);
   }
 
   return wrapSyncDatabase(db, 'sqlite');

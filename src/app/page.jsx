@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { EyeMorph } from '../components/EyeMorph.jsx';
 import { OtpInput } from '../components/OtpInput.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
+import { formatFileSize, validateAttachmentFile } from '../lib/config.js';
 
 const SUGGESTIONS = ['👋', 'Hey!', "What's up?"];
 
@@ -113,12 +114,15 @@ export default function HomePage() {
     };
   }, []);
 
-  // Composer state
+  // Composer & attachment state
   const [draft, setDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [attachError, setAttachError] = useState('');
+  const [pendingFile, setPendingFile] = useState(null); // { file, previewUrl, progress, status: 'ready'|'uploading'|'failed', error }
+  const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
   const [isSending, setIsSending] = useState(false);
   const isSendingRef = useRef(false);
+  const uploadXhrRef = useRef(null);
   const textareaRef = useRef(null);
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -452,9 +456,70 @@ export default function HomePage() {
     }, 2500);
   }, [sendTypingSignal]);
 
-  const sendContent = async (text, attachment = null, retryTempId = null) => {
+  const clearPendingFile = useCallback(() => {
+    if (uploadXhrRef.current) {
+      uploadXhrRef.current.abort();
+      uploadXhrRef.current = null;
+    }
+    setPendingFile((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+  }, []);
+
+  const uploadAttachment = useCallback((file, target) => {
+    return new Promise((resolve, reject) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      if (target.type === 'group') {
+        formData.append('groupId', target.id);
+      } else {
+        formData.append('recipientId', target.id);
+      }
+
+      const xhr = new XMLHttpRequest();
+      uploadXhrRef.current = xhr;
+      xhr.open('POST', '/api/chat/attachments');
+
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable) {
+          const pct = Math.round((evt.loaded / evt.total) * 100);
+          setPendingFile((prev) => (prev ? { ...prev, progress: pct, status: 'uploading' } : prev));
+        }
+      };
+
+      xhr.onload = () => {
+        uploadXhrRef.current = null;
+        let data = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          data = {};
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && data.attachment) {
+          resolve(data.attachment);
+        } else {
+          reject(new Error(data.error || `Upload failed (${xhr.status})`));
+        }
+      };
+
+      xhr.onerror = () => {
+        uploadXhrRef.current = null;
+        reject(new Error('Network error during upload'));
+      };
+
+      xhr.onabort = () => {
+        uploadXhrRef.current = null;
+        reject(new Error('Upload cancelled'));
+      };
+
+      xhr.send(formData);
+    });
+  }, []);
+
+  const sendContent = async (text, attachmentMeta = null, retryTempId = null) => {
     const content = (text || '').trim();
-    if ((!content && !attachment) || !activeTarget || !user || isSendingRef.current) return false;
+    if ((!content && !attachmentMeta) || !activeTarget || !user || isSendingRef.current) return false;
     isSendingRef.current = true;
     setIsSending(true);
     clearTimeout(typingStopTimerRef.current);
@@ -470,7 +535,7 @@ export default function HomePage() {
       groupId: targetSnapshot.type === 'group' ? targetSnapshot.id : null,
       recipientId: targetSnapshot.type === 'dm' ? targetSnapshot.id : null,
       content,
-      attachment,
+      attachment: attachmentMeta,
       status: 'sending',
       createdAt: new Date().toISOString(),
     };
@@ -487,8 +552,8 @@ export default function HomePage() {
     try {
       const payload =
         targetSnapshot.type === 'group'
-          ? { groupId: targetSnapshot.id, content, attachment }
-          : { recipientId: targetSnapshot.id, content, attachment };
+          ? { groupId: targetSnapshot.id, content, attachmentId: attachmentMeta?.id || undefined }
+          : { recipientId: targetSnapshot.id, content, attachmentId: attachmentMeta?.id || undefined };
       const { message } = await api('/api/chat/messages', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -520,7 +585,32 @@ export default function HomePage() {
     e?.preventDefault();
     if (isSendingRef.current) return;
     const content = draft.trim();
-    if (!content || !activeTarget) return;
+    if ((!content && !pendingFile) || !activeTarget) return;
+
+    if (pendingFile) {
+      setPendingFile((prev) => (prev ? { ...prev, status: 'uploading', progress: 0, error: '' } : prev));
+      try {
+        const uploaded = await uploadAttachment(pendingFile.file, activeTarget);
+        clearPendingFile();
+        setDraft('');
+        await sendContent(content, {
+          id: uploaded.id,
+          name: uploaded.name,
+          mimeType: uploaded.mimeType,
+          dataUrl: uploaded.url,
+        });
+      } catch (err) {
+        if (err.message === 'Upload cancelled') {
+          setPendingFile((prev) => (prev ? { ...prev, status: 'ready', progress: 0 } : prev));
+        } else {
+          setPendingFile((prev) =>
+            prev ? { ...prev, status: 'failed', error: err.message } : prev
+          );
+        }
+      }
+      return;
+    }
+
     setDraft('');
     await sendContent(content);
   };
@@ -529,23 +619,27 @@ export default function HomePage() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !activeTarget) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setAttachError('File must be under 2 MB.');
+
+    const validationError = validateAttachmentFile({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+    });
+    if (validationError) {
+      setAttachError(validationError);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) return;
-      const caption = draft.trim();
-      setDraft('');
-      await sendContent(caption, {
-        name: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        dataUrl,
-      });
-    };
-    reader.readAsDataURL(file);
+
+    setAttachError('');
+    clearPendingFile();
+    const previewUrl = file.type?.startsWith('image/') ? URL.createObjectURL(file) : null;
+    setPendingFile({
+      file,
+      previewUrl,
+      progress: 0,
+      status: 'ready',
+      error: '',
+    });
   };
 
   if (checkingAuth) {
@@ -623,7 +717,34 @@ export default function HomePage() {
             <Link href="/admin">Administrator Console</Link>
           </p>
         </div>
-      </section>
+        {lightboxImage ? (
+        <div
+          className="lightbox-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightboxImage(null);
+          }}
+        >
+          <img src={lightboxImage.url} alt={lightboxImage.name} className="lightbox-img" />
+          <div className="lightbox-actions">
+            <a
+              href={lightboxImage.url}
+              download={lightboxImage.name}
+              className="btn btn-primary btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              Download
+            </a>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setLightboxImage(null)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
     );
   }
 
@@ -854,14 +975,18 @@ export default function HomePage() {
                       </div>
                       {msg.attachment ? (
                         msg.attachment.mimeType?.startsWith('image/') ? (
-                          <a href={msg.attachment.dataUrl} download={msg.attachment.name}>
-                            <img
-                              src={msg.attachment.dataUrl}
-                              alt={msg.attachment.name}
-                              className="msg-image"
-                              onLoad={scrollToBottom}
-                            />
-                          </a>
+                          <img
+                            src={msg.attachment.dataUrl}
+                            alt={msg.attachment.name}
+                            className="msg-image"
+                            onLoad={scrollToBottom}
+                            onClick={() =>
+                              setLightboxImage({
+                                url: msg.attachment.dataUrl,
+                                name: msg.attachment.name,
+                              })
+                            }
+                          />
                         ) : (
                           <a
                             href={msg.attachment.dataUrl}
@@ -943,6 +1068,74 @@ export default function HomePage() {
           {attachError ? (
             <div style={{ padding: '0 16px 6px', fontSize: 12.5, color: 'var(--danger-text)' }}>
               {attachError}
+            </div>
+          ) : null}
+
+          {pendingFile ? (
+            <div className="attach-preview-bar">
+              {pendingFile.previewUrl ? (
+                <img
+                  src={pendingFile.previewUrl}
+                  alt={pendingFile.file.name}
+                  className="attach-preview-thumb"
+                />
+              ) : (
+                <div className="header-avatar" style={{ borderRadius: 8 }}>
+                  File
+                </div>
+              )}
+              <div className="attach-preview-meta">
+                <div className="attach-preview-name">{pendingFile.file.name}</div>
+                <div className="attach-preview-sub">
+                  {pendingFile.status === 'uploading'
+                    ? `Uploading ${pendingFile.progress}%`
+                    : pendingFile.status === 'failed'
+                    ? pendingFile.error || 'Upload failed'
+                    : formatFileSize(pendingFile.file.size)}
+                </div>
+                {pendingFile.status === 'uploading' ? (
+                  <div className="upload-progress-track">
+                    <div
+                      className="upload-progress-fill"
+                      style={{ width: `${pendingFile.progress}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+              {pendingFile.status === 'uploading' ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => uploadXhrRef.current?.abort()}
+                >
+                  Cancel
+                </button>
+              ) : pendingFile.status === 'failed' ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleSend}
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={clearPendingFile}
+                  >
+                    Remove
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={clearPendingFile}
+                >
+                  Remove
+                </button>
+              )}
             </div>
           ) : null}
 
@@ -1057,9 +1250,18 @@ export default function HomePage() {
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={!activeTarget || isSending || !draft.trim()}
+              disabled={
+                !activeTarget ||
+                isSending ||
+                pendingFile?.status === 'uploading' ||
+                (!draft.trim() && !pendingFile)
+              }
             >
-              {isSending ? 'Sending...' : 'Send'}
+              {pendingFile?.status === 'uploading'
+                ? `${pendingFile.progress}%`
+                : isSending
+                ? 'Sending...'
+                : 'Send'}
             </button>
           </form>
         </div>
@@ -1150,6 +1352,33 @@ export default function HomePage() {
               </button>
             </div>
           </form>
+        </div>
+      ) : null}
+      {lightboxImage ? (
+        <div
+          className="lightbox-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightboxImage(null);
+          }}
+        >
+          <img src={lightboxImage.url} alt={lightboxImage.name} className="lightbox-img" />
+          <div className="lightbox-actions">
+            <a
+              href={lightboxImage.url}
+              download={lightboxImage.name}
+              className="btn btn-primary btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              Download
+            </a>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setLightboxImage(null)}
+            >
+              Close
+            </button>
+          </div>
         </div>
       ) : null}
     </section>

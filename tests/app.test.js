@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import { createDatabase } from '../src/lib/db.js';
 import {
   createSession,
+  createSignedAttachmentUrl,
   deleteUserSessions,
   generatePin,
   generateUserId,
   getSession,
   hashPin,
+  verifyAttachmentSignature,
   verifyPin,
 } from '../src/lib/auth.js';
+import { MAX_ATTACHMENT_BYTES, validateAttachmentFile } from '../src/lib/config.js';
 
 describe('SendIt Next.js core auth & database', () => {
   let db;
@@ -148,5 +151,21 @@ describe('SendIt Next.js core auth & database', () => {
     );
     assert.equal(activeTypers.length, 1);
     assert.equal(activeTypers[0].display_name, 'Bob');
+
+    // Attachment validation & expiring signed URL verification
+    assert.ok(validateAttachmentFile({ name: 'big.png', type: 'image/png', size: MAX_ATTACHMENT_BYTES + 1 }));
+    assert.ok(validateAttachmentFile({ name: 'bad.exe', type: 'application/x-msdownload', size: 1024 }));
+    assert.equal(validateAttachmentFile({ name: 'photo.png', type: 'image/png', size: 1024 }), null);
+
+    const signedUrl = createSignedAttachmentUrl('ATT-1234', 60000);
+    const parsed = new URL(signedUrl, 'http://localhost');
+    assert.equal(
+      verifyAttachmentSignature('ATT-1234', parsed.searchParams.get('exp'), parsed.searchParams.get('sig')),
+      true
+    );
+    assert.equal(
+      verifyAttachmentSignature('ATT-9999', parsed.searchParams.get('exp'), parsed.searchParams.get('sig')),
+      false
+    );
   });
 });

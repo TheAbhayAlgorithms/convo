@@ -1086,11 +1086,95 @@ body {
 
 .msg-image {
   display: block;
-  max-width: min(280px, 68vw);
-  max-height: 300px;
+  max-width: min(220px, 60vw);
+  max-height: 220px;
   border-radius: 14px;
   border: 1px solid var(--border);
   object-fit: cover;
+  cursor: zoom-in;
+  transition: opacity 150ms ease;
+}
+
+.msg-image:hover {
+  opacity: 0.92;
+}
+
+.attach-preview-bar {
+  margin: 0 16px 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.attach-preview-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.attach-preview-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.attach-preview-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attach-preview-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.upload-progress-track {
+  margin-top: 5px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+
+.upload-progress-fill {
+  height: 100%;
+  background: var(--lemon);
+  transition: width 120ms linear;
+}
+
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.86);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  gap: 14px;
+  z-index: 60;
+}
+
+.lightbox-img {
+  max-width: 92vw;
+  max-height: 80vh;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.lightbox-actions {
+  display: flex;
+  gap: 10px;
 }
 
 .msg-file-card {

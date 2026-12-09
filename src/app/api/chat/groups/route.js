@@ -41,16 +41,16 @@ export async function POST(request) {
     );
 
     await db.run(
-      'INSERT INTO group_members (group_id, user_id, status, invited_by, created_at) VALUES (?, ?, ?, ?, ?)',
-      [groupId, currentUser.user_id, 'accepted', currentUser.user_id, now]
+      'INSERT INTO group_members (group_id, user_id, status, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [groupId, currentUser.user_id, 'accepted', 'admin', currentUser.user_id, now]
     );
 
     for (const targetId of uniqueInvites) {
       const peer = await db.get('SELECT user_id, is_active FROM users WHERE user_id = ?', [targetId]);
       if (peer && peer.is_active) {
         await db.run(
-          'INSERT INTO group_members (group_id, user_id, status, invited_by, created_at) VALUES (?, ?, ?, ?, ?)',
-          [groupId, peer.user_id, 'pending', currentUser.user_id, now]
+          'INSERT INTO group_members (group_id, user_id, status, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [groupId, peer.user_id, 'pending', 'member', currentUser.user_id, now]
         );
       }
     }
