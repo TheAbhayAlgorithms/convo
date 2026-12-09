@@ -2,25 +2,22 @@
   "name": "sendit",
   "version": "1.0.0",
   "description": "Invite-only real-time chat application with admin-provisioned User IDs and PINs",
-  "main": "server.js",
   "type": "module",
   "engines": {
     "node": "22.x"
   },
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
     "test": "node --test tests/app.test.js"
   },
-  "keywords": [
-    "chat",
-    "websocket",
-    "invite-only"
-  ],
+  "keywords": ["chat", "invite-only", "nextjs"],
   "license": "ISC",
   "dependencies": {
-    "express": "^5.1.0",
-    "pg": "^8.23.1",
-    "ws": "^8.18.0"
+    "next": "^16.0.0",
+    "pg": "^8.20.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   }
 }
