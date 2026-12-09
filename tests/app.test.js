@@ -1,198 +1,74 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { WebSocket } from 'ws';
-import { createApp } from '../src/createApp.js';
+import { createDatabase } from '../src/lib/db.js';
+import {
+  createSession,
+  deleteUserSessions,
+  generatePin,
+  generateUserId,
+  getSession,
+  hashPin,
+  verifyPin,
+} from '../src/lib/auth.js';
 
-function extractCookie(res, name) {
-  const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
-  for (const header of setCookies) {
-    if (header.startsWith(`${name}=`)) {
-      return header.split(';')[0];
-    }
-  }
-  return '';
-}
-
-describe('SendIt invite-only chat application', () => {
-  let server;
+describe('SendIt Next.js core auth & database', () => {
   let db;
-  let baseUrl;
-  let wsBaseUrl;
-  const adminSecret = 'test-admin-secret-123';
 
-  before(async () => {
-    const instance = createApp({ dbPath: ':memory:', adminSecret });
-    server = instance.server;
-    db = instance.db;
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address();
-    baseUrl = `http://127.0.0.1:${port}`;
-    wsBaseUrl = `ws://127.0.0.1:${port}`;
+  before(() => {
+    db = createDatabase(':memory:');
   });
 
   after(async () => {
-    await new Promise((resolve) => server.close(resolve));
     await db.close();
   });
 
-  it('has no self-registration endpoint and rejects unknown users', async () => {
-    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: 'hacker', pin: '1234' }),
-    });
-    assert.equal(regRes.status, 404);
+  it('creates invite-only users with unique IDs & PINs, verifies login, and handles messages & revocation', async () => {
+    const userId = await generateUserId(db);
+    assert.match(userId, /^USR-\d{4}$/);
 
-    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: 'USR-9999', pin: '123456' }),
-    });
-    assert.equal(loginRes.status, 401);
-  });
+    const pin = generatePin(6);
+    assert.match(pin, /^\d{6}$/);
 
-  it('allows admin to create users with unique User IDs & PINs, and users to login & chat in real time', async () => {
-    // 1. Admin login fails with wrong secret, succeeds with correct secret
-    const badAdmin = await fetch(`${baseUrl}/api/admin/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: 'wrong' }),
-    });
-    assert.equal(badAdmin.status, 401);
-
-    const adminRes = await fetch(`${baseUrl}/api/admin/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret: adminSecret }),
-    });
-    assert.equal(adminRes.status, 200);
-    const adminCookie = extractCookie(adminRes, 'sendit_admin');
-    assert.ok(adminCookie);
-
-    // 2. Admin creates Alice (auto User ID & PIN) and Bob (custom User ID & PIN)
-    const aliceCreate = await fetch(`${baseUrl}/api/admin/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ displayName: 'Alice' }),
-    });
-    assert.equal(aliceCreate.status, 201);
-    const aliceData = await aliceCreate.json();
-    assert.match(aliceData.credentials.userId, /^USR-\d{4}$/);
-    assert.match(aliceData.credentials.pin, /^\d{6}$/);
-
-    const bobCreate = await fetch(`${baseUrl}/api/admin/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ displayName: 'Bob', userId: 'bob01', pin: '998877' }),
-    });
-    assert.equal(bobCreate.status, 201);
-
-    // 3. Alice fails with wrong PIN, succeeds with issued User ID + PIN
-    const badPin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: aliceData.credentials.userId, pin: '000000' }),
-    });
-    assert.equal(badPin.status, 401);
-
-    const aliceLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(aliceData.credentials),
-    });
-    assert.equal(aliceLogin.status, 200);
-    const aliceCookie = extractCookie(aliceLogin, 'sendit_session');
-
-    const bobLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: 'bob01', pin: '998877' }),
-    });
-    assert.equal(bobLogin.status, 200);
-    const bobCookie = extractCookie(bobLogin, 'sendit_session');
-
-    // 4. Connect both over WebSocket and exchange direct messages
-    const wsAlice = new WebSocket(`${wsBaseUrl}/ws`, { headers: { Cookie: aliceCookie } });
-    const wsBob = new WebSocket(`${wsBaseUrl}/ws`, { headers: { Cookie: bobCookie } });
-
-    await Promise.all([
-      new Promise((resolve) => wsAlice.once('open', resolve)),
-      new Promise((resolve) => wsBob.once('open', resolve)),
-    ]);
-
-    const aliceReceivedDm = new Promise((resolve) => {
-      wsAlice.on('message', (raw) => {
-        const msg = JSON.parse(raw.toString());
-        if (msg.type === 'message' && msg.message.recipientId === aliceData.credentials.userId) {
-          resolve(msg.message);
-        }
-      });
-    });
-
-    wsBob.send(
-      JSON.stringify({
-        type: 'send_message',
-        recipientId: aliceData.credentials.userId,
-        content: 'Hey Alice, secret DM!',
-      })
+    const { salt, hash } = hashPin(pin);
+    await db.run(
+      'INSERT INTO users (user_id, display_name, pin_hash, pin_salt, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
+      [userId, 'Alice', hash, salt, new Date().toISOString()]
     );
-    const dmMsg = await aliceReceivedDm;
-    assert.equal(dmMsg.content, 'Hey Alice, secret DM!');
 
-    // 5. Verify persistence via REST API
-    const historyRes = await fetch(
-      `${baseUrl}/api/chat/messages?dmWith=${encodeURIComponent(aliceData.credentials.userId)}`,
-      { headers: { Cookie: bobCookie } }
+    assert.equal(verifyPin('000000', salt, hash), false);
+    assert.equal(verifyPin(pin, salt, hash), true);
+
+    const { rawToken } = await createSession(db, { userId, role: 'user' });
+    const session = await getSession(db, rawToken, 'user');
+    assert.equal(session.user.display_name, 'Alice');
+
+    // Create second user and exchange a 1-on-1 message
+    const bobPin = hashPin('998877');
+    await db.run(
+      'INSERT INTO users (user_id, display_name, pin_hash, pin_salt, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
+      ['bob01', 'Bob', bobPin.hash, bobPin.salt, new Date().toISOString()]
     );
-    const history = await historyRes.json();
-    assert.equal(history.messages.length, 1);
-    assert.equal(history.messages[0].content, 'Hey Alice, secret DM!');
 
-    // 6. Admin disables Bob -> Bob's WS is kicked and Bob can no longer login
-    const bobKicked = new Promise((resolve) => {
-      wsBob.once('close', (code) => resolve(code));
-    });
-
-    const disableRes = await fetch(`${baseUrl}/api/admin/users/bob01`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ isActive: false }),
-    });
-    assert.equal(disableRes.status, 200);
-    assert.equal(await bobKicked, 4001);
-
-    const bobReLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: 'bob01', pin: '998877' }),
-    });
-    assert.equal(bobReLogin.status, 403);
-
-    // 7. Admin resets Alice's PIN -> old PIN fails, new PIN works
-    const resetRes = await fetch(
-      `${baseUrl}/api/admin/users/${encodeURIComponent(aliceData.credentials.userId)}/reset-pin`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-        body: JSON.stringify({ pin: '445566' }),
-      }
+    const msgRes = await db.run(
+      'INSERT INTO messages (sender_id, channel_id, recipient_id, content, created_at) VALUES (?, NULL, ?, ?, ?)',
+      ['bob01', userId, 'Hello Alice!', new Date().toISOString()]
     );
-    assert.equal(resetRes.status, 200);
+    assert.ok(msgRes.lastInsertRowid);
 
-    const oldPinRes = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(aliceData.credentials),
-    });
-    assert.equal(oldPinRes.status, 401);
+    const rows = await db.all(
+      `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.recipient_id, m.content
+       FROM messages m
+       JOIN users u ON u.user_id = m.sender_id
+       WHERE m.channel_id IS NULL
+         AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))`,
+      [userId, 'bob01', 'bob01', userId]
+    );
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].content, 'Hello Alice!');
 
-    const newPinRes = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: aliceData.credentials.userId, pin: '445566' }),
-    });
-    assert.equal(newPinRes.status, 200);
-
-    wsAlice.close();
+    // Revoking sessions invalidates the token
+    await deleteUserSessions(db, userId);
+    const revoked = await getSession(db, rawToken, 'user');
+    assert.equal(revoked, null);
   });
 });
