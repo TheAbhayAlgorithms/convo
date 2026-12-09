@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '../../../../../lib/db.js';
-import { requireUserFromRequest } from '../../../../../lib/auth.js';
+import { getDb } from '../../../../../../lib/db.js';
+import { requireUserFromRequest } from '../../../../../../lib/auth.js';
 
 export async function POST(request, context) {
   try {
