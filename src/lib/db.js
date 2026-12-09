@@ -151,6 +151,15 @@ function createPostgresAdapter(connectionString) {
           ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TEXT;
           ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at TEXT;
           CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages (reply_to_id) WHERE reply_to_id IS NOT NULL;
+
+          CREATE TABLE IF NOT EXISTS message_reactions (
+            message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            emoji TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (message_id, user_id, emoji)
+          );
+          CREATE INDEX IF NOT EXISTS idx_message_reactions_msg ON message_reactions(message_id);
           CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_key);
           CREATE INDEX IF NOT EXISTS idx_messages_group_id_desc ON messages (LOWER(group_id), id DESC) WHERE group_id IS NOT NULL;
           CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages (LOWER(group_id), created_at DESC, id DESC) WHERE group_id IS NOT NULL;
@@ -344,6 +353,17 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     CREATE INDEX IF NOT EXISTS idx_group_members_user_status ON group_members(user_id, status, group_id);
     CREATE INDEX IF NOT EXISTS idx_conversation_reads_conv ON conversation_reads(conversation_key, user_id);
     CREATE INDEX IF NOT EXISTS idx_users_active_name ON users(is_active, display_name);
+
+    CREATE TABLE IF NOT EXISTS message_reactions (
+      message_id INTEGER NOT NULL,
+      user_id TEXT NOT NULL COLLATE NOCASE,
+      emoji TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (message_id, user_id, emoji),
+      FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_message_reactions_msg ON message_reactions(message_id);
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all();

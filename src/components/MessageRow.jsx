@@ -2,6 +2,8 @@
 
 import { memo, useRef, useState } from 'react';
 
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
 function isEmojiOnly(text) {
   const trimmed = String(text || '').trim();
   if (!trimmed) return false;
@@ -11,6 +13,7 @@ function isEmojiOnly(text) {
 export const MessageRow = memo(function MessageRow({
   msg,
   isOwn,
+  currentUserId = '',
   grouped = false,
   highlighted = false,
   statusLabel,
@@ -22,10 +25,12 @@ export const MessageRow = memo(function MessageRow({
   onJumpToMessage,
   onEdit,
   onDelete,
+  onToggleReaction,
 }) {
   const [swipeX, setSwipeX] = useState(0);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState('');
+  const [reactOpen, setReactOpen] = useState(false);
   const touchStartRef = useRef(null);
 
   const initials = (msg.senderName || msg.senderId || '?')
@@ -206,6 +211,41 @@ export const MessageRow = memo(function MessageRow({
           {canReply || canModify ? (
             <div className="msg-actions">
               {canReply ? (
+                <div className="react-wrap">
+                  <button
+                    type="button"
+                    className="msg-action-btn"
+                    onClick={() => setReactOpen((v) => !v)}
+                    aria-label="React to message"
+                    title="React"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+                      <line x1="9" y1="9" x2="9.01" y2="9" />
+                      <line x1="15" y1="9" x2="15.01" y2="9" />
+                    </svg>
+                  </button>
+                  {reactOpen ? (
+                    <div className="react-popover" role="menu">
+                      {QUICK_REACTIONS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          className="react-popover-btn"
+                          onClick={() => {
+                            setReactOpen(false);
+                            onToggleReaction?.(msg.id, emoji);
+                          }}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              {canReply ? (
                 <button
                   type="button"
                   className="msg-action-btn"
@@ -254,6 +294,28 @@ export const MessageRow = memo(function MessageRow({
             </div>
           ) : null}
         </div>
+        {!isDeleted && msg.reactions && msg.reactions.length > 0 ? (
+          <div className="reaction-bar">
+            {msg.reactions.map((r) => {
+              const reactedByMe =
+                currentUserId &&
+                (r.userIds || []).some(
+                  (uid) => String(uid).toLowerCase() === String(currentUserId).toLowerCase()
+                );
+              return (
+                <button
+                  key={r.emoji}
+                  type="button"
+                  className={`reaction-pill${reactedByMe ? ' active' : ''}`}
+                  onClick={() => onToggleReaction?.(msg.id, r.emoji)}
+                >
+                  <span>{r.emoji}</span>
+                  <span className="reaction-count">{r.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
         {isOwn && !isDeleted ? (
           <div className={`msg-status${msg.status === 'failed' ? ' failed' : ''}`}>
             {msg.status === 'sending' ? (

@@ -39,6 +39,7 @@ export function createJsonDatabase(dbPath) {
     conversation_reads: [],
     typing_status: [],
     attachments: [],
+    message_reactions: [],
     messages: [],
     nextMessageId: 1,
   };
@@ -102,6 +103,13 @@ export function createJsonDatabase(dbPath) {
             return state.group_members.find(
               (m) => eqNoCase(m.group_id, args[0]) && eqNoCase(m.user_id, args[1])
             );
+          }
+          if (sql.startsWith('SELECT 1 FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?')) {
+            const [message_id, user_id, emoji] = args;
+            const found = (state.message_reactions || []).some(
+              (r) => r.message_id === Number(message_id) && eqNoCase(r.user_id, user_id) && r.emoji === emoji
+            );
+            return found ? { 1: 1 } : undefined;
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.id = ?')) {
             const msg = state.messages.find((m) => m.id === Number(args[0]));
@@ -176,6 +184,14 @@ export function createJsonDatabase(dbPath) {
                 ).length,
               }))
               .sort((a, b) => b.created_at.localeCompare(a.created_at));
+          }
+          if (sql.startsWith('SELECT message_id, user_id, emoji FROM message_reactions WHERE message_id IN')) {
+            const ids = new Set(args.map((id) => Number(id)));
+            return (state.message_reactions || []).filter((r) => ids.has(r.message_id));
+          }
+          if (sql.startsWith('SELECT user_id, emoji FROM message_reactions WHERE message_id = ?')) {
+            const messageId = Number(args[0]);
+            return (state.message_reactions || []).filter((r) => r.message_id === messageId);
           }
           if (sql.includes('FROM group_members gm') && sql.includes("gm.status IN ('accepted', 'pending')")) {
             const [groupId] = args;
@@ -616,6 +632,32 @@ export function createJsonDatabase(dbPath) {
             });
             persist();
             return { lastInsertRowid: id };
+          }
+          if (sql.startsWith('INSERT INTO message_reactions')) {
+            const [message_id, user_id, emoji, created_at] = args;
+            state.message_reactions = state.message_reactions || [];
+            const exists = state.message_reactions.some(
+              (r) => r.message_id === Number(message_id) && eqNoCase(r.user_id, user_id) && r.emoji === emoji
+            );
+            if (!exists) {
+              state.message_reactions.push({
+                message_id: Number(message_id),
+                user_id,
+                emoji,
+                created_at,
+              });
+              persist();
+            }
+            return { changes: exists ? 0 : 1 };
+          }
+          if (sql.startsWith('DELETE FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?')) {
+            const [message_id, user_id, emoji] = args;
+            const before = (state.message_reactions || []).length;
+            state.message_reactions = (state.message_reactions || []).filter(
+              (r) => !(r.message_id === Number(message_id) && eqNoCase(r.user_id, user_id) && r.emoji === emoji)
+            );
+            persist();
+            return { changes: before - state.message_reactions.length };
           }
           if (sql.startsWith('UPDATE messages SET content = ?, edited_at = ? WHERE id = ? AND sender_id = ?')) {
             const [content, edited_at, id, sender_id] = args;

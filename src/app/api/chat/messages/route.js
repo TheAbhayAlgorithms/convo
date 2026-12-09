@@ -48,8 +48,40 @@ function mapMessageRow(r) {
     replyTo,
     editedAt: r.edited_at || null,
     deletedAt: r.deleted_at || null,
+    reactions: [],
     createdAt: r.created_at,
   };
+}
+
+async function attachReactionsToMessages(db, messages) {
+  if (!messages || messages.length === 0) return messages;
+  const ids = messages.map((m) => Number(m.id)).filter((id) => Number.isFinite(id) && id > 0);
+  if (ids.length === 0) return messages;
+  const placeholders = ids.map(() => '?').join(', ');
+  const rows = await db.all(
+    `SELECT message_id, user_id, emoji FROM message_reactions WHERE message_id IN (${placeholders})`,
+    ids
+  );
+  const byMsg = new Map();
+  for (const r of rows) {
+    const mid = Number(r.message_id);
+    if (!byMsg.has(mid)) byMsg.set(mid, new Map());
+    const emojiMap = byMsg.get(mid);
+    if (!emojiMap.has(r.emoji)) emojiMap.set(r.emoji, []);
+    emojiMap.get(r.emoji).push(r.user_id);
+  }
+  return messages.map((m) => {
+    const emojiMap = byMsg.get(Number(m.id));
+    if (!emojiMap) return m;
+    return {
+      ...m,
+      reactions: Array.from(emojiMap.entries()).map(([emoji, userIds]) => ({
+        emoji,
+        count: userIds.length,
+        userIds,
+      })),
+    };
+  });
 }
 
 const MSG_SELECT_COLS = `
@@ -148,15 +180,17 @@ export async function GET(request) {
       rows = fetchedRows;
 
       if (afterId > 0) {
+        const mapped = await attachReactionsToMessages(db, rows.map(mapMessageRow));
         return NextResponse.json({
-          messages: rows.map(mapMessageRow),
+          messages: mapped,
           hasMore: false,
           typingUsers,
           readReceipts,
         });
       }
+      const mapped = await attachReactionsToMessages(db, rows.reverse().map(mapMessageRow));
       return NextResponse.json({
-        messages: rows.reverse().map(mapMessageRow),
+        messages: mapped,
         hasMore: rows.length === limit,
         typingUsers,
         readReceipts,
@@ -212,15 +246,17 @@ export async function GET(request) {
       rows = fetchedRows;
 
       if (afterId > 0) {
+        const mapped = await attachReactionsToMessages(db, rows.map(mapMessageRow));
         return NextResponse.json({
-          messages: rows.map(mapMessageRow),
+          messages: mapped,
           hasMore: false,
           typingUsers,
           readReceipts,
         });
       }
+      const mapped = await attachReactionsToMessages(db, rows.reverse().map(mapMessageRow));
       return NextResponse.json({
-        messages: rows.reverse().map(mapMessageRow),
+        messages: mapped,
         hasMore: rows.length === limit,
         typingUsers,
         readReceipts,

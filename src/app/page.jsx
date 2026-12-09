@@ -704,6 +704,14 @@ export default function HomePage() {
           scrollToBottom();
         }
       })
+      .on('broadcast', { event: 'reactions_updated' }, ({ payload }) => {
+        if (!payload?.messageId) return;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === payload.messageId ? { ...m, reactions: payload.reactions || [] } : m
+          )
+        );
+      })
       .on('broadcast', { event: 'message_updated' }, ({ payload }) => {
         if (!payload?.id) return;
         setMessages((prev) =>
@@ -1401,6 +1409,26 @@ export default function HomePage() {
     }
   }, []);
 
+  const handleToggleReaction = useCallback(
+    async (messageId, emoji) => {
+      if (!user?.userId || !messageId || !emoji) return;
+      try {
+        const data = await api(`/api/chat/messages/${encodeURIComponent(messageId)}/reactions`, {
+          method: 'POST',
+          body: JSON.stringify({ emoji }),
+        });
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId ? { ...m, reactions: data.reactions || [] } : m
+          )
+        );
+      } catch {
+        // Ignore transient error
+      }
+    },
+    [user?.userId]
+  );
+
   const handleDeleteMessage = useCallback(async (messageId) => {
     if (typeof window !== 'undefined' && !window.confirm('Delete this message?')) return;
     try {
@@ -1869,6 +1897,7 @@ export default function HomePage() {
                     <MessageRow
                       msg={msg}
                       isOwn={isOwn}
+                      currentUserId={user.userId}
                       grouped={isGrouped}
                       highlighted={highlightedMsgId === msg.id}
                       statusLabel={statusLabel}
@@ -1880,6 +1909,7 @@ export default function HomePage() {
                       onJumpToMessage={handleJumpToMessage}
                       onEdit={handleEditMessage}
                       onDelete={handleDeleteMessage}
+                      onToggleReaction={handleToggleReaction}
                     />
                   </Fragment>
                 );
