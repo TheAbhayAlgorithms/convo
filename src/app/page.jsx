@@ -68,6 +68,8 @@ export default function HomePage() {
   const [activeTarget, setActiveTarget] = useState(null);
   const [messages, setMessages] = useState([]);
   const [unreadMap, setUnreadMap] = useState({});
+  const [typingUsers, setTypingUsers] = useState([]);
+  const [readReceipts, setReadReceipts] = useState({ peerLastReadId: 0, groupReads: [] });
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Create group modal state
@@ -125,6 +127,8 @@ export default function HomePage() {
   const activeTargetRef = useRef(null);
   const lastSyncedIdRef = useRef(0);
   const pollInFlightRef = useRef(false);
+  const lastTypingSentRef = useRef(0);
+  const typingStopTimerRef = useRef(null);
 
   const scrollToBottom = useCallback(() => {
     const el = messagesContainerRef.current;
@@ -214,6 +218,11 @@ export default function HomePage() {
     }
 
     const incoming = data.messages || [];
+    setTypingUsers(data.typingUsers || []);
+    if (data.readReceipts) {
+      setReadReceipts(data.readReceipts);
+    }
+
     if (afterId > 0) {
       if (incoming.length === 0) return;
       const maxId = incoming[incoming.length - 1].id;
@@ -225,13 +234,17 @@ export default function HomePage() {
         if (fresh.length === 0) return prev;
         return [...prev, ...fresh];
       });
-      if (user?.userId) markTargetRead(user.userId, target, maxId);
+      if (user?.userId && document.visibilityState === 'visible') {
+        markTargetRead(user.userId, target, maxId);
+      }
       scrollToBottom();
     } else {
       const maxId = incoming.length > 0 ? incoming[incoming.length - 1].id : 0;
       lastSyncedIdRef.current = maxId;
       setMessages(incoming);
-      if (user?.userId && maxId > 0) markTargetRead(user.userId, target, maxId);
+      if (user?.userId && maxId > 0 && document.visibilityState === 'visible') {
+        markTargetRead(user.userId, target, maxId);
+      }
       scrollToBottom();
     }
   }, [scrollToBottom, markTargetRead, user?.userId]);
@@ -255,6 +268,8 @@ export default function HomePage() {
   useEffect(() => {
     activeTargetRef.current = activeTarget;
     lastSyncedIdRef.current = 0;
+    setTypingUsers([]);
+    setReadReceipts({ peerLastReadId: 0, groupReads: [] });
     if (!user || !activeTarget) {
       setMessages([]);
       return;
@@ -410,13 +425,44 @@ export default function HomePage() {
     resizeTextarea();
   }, [draft, resizeTextarea]);
 
-  const sendContent = async (text, attachment = null) => {
+  const sendTypingSignal = useCallback((target, isTyping) => {
+    if (!target) return;
+    const payload =
+      target.type === 'group'
+        ? { groupId: target.id, isTyping }
+        : { recipientId: target.id, isTyping };
+    api('/api/chat/typing', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  }, []);
+
+  const notifyTyping = useCallback(() => {
+    const target = activeTargetRef.current;
+    if (!target) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current >= 1200) {
+      lastTypingSentRef.current = now;
+      sendTypingSignal(target, true);
+    }
+    clearTimeout(typingStopTimerRef.current);
+    typingStopTimerRef.current = setTimeout(() => {
+      sendTypingSignal(target, false);
+      lastTypingSentRef.current = 0;
+    }, 2500);
+  }, [sendTypingSignal]);
+
+  const sendContent = async (text, attachment = null, retryTempId = null) => {
     const content = (text || '').trim();
     if ((!content && !attachment) || !activeTarget || !user || isSendingRef.current) return false;
     isSendingRef.current = true;
     setIsSending(true);
+    clearTimeout(typingStopTimerRef.current);
+    lastTypingSentRef.current = 0;
+    sendTypingSignal(activeTarget, false);
+
     const targetSnapshot = activeTarget;
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const tempId = retryTempId || `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const optimisticMsg = {
       id: tempId,
       senderId: user.userId,
@@ -425,13 +471,18 @@ export default function HomePage() {
       recipientId: targetSnapshot.type === 'dm' ? targetSnapshot.id : null,
       content,
       attachment,
+      status: 'sending',
       createdAt: new Date().toISOString(),
     };
 
     setEmojiOpen(false);
     setAttachError('');
-    setMessages((prev) => [...prev, optimisticMsg]);
-    scrollToBottom();
+    if (retryTempId) {
+      setMessages((prev) => prev.map((m) => (m.id === retryTempId ? { ...m, status: 'sending' } : m)));
+    } else {
+      setMessages((prev) => [...prev, optimisticMsg]);
+      scrollToBottom();
+    }
 
     try {
       const payload =
@@ -449,12 +500,14 @@ export default function HomePage() {
       loadBootstrap().catch(() => {});
       return true;
     } catch (err) {
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       if (err.status === 401) {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
         setUser(null);
         setLoginError('Session expired. Please sign in again.');
       } else {
-        setAttachError(err.message);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempId ? { ...m, status: 'failed' } : m))
+        );
       }
       return false;
     } finally {
@@ -469,8 +522,7 @@ export default function HomePage() {
     const content = draft.trim();
     if (!content || !activeTarget) return;
     setDraft('');
-    const ok = await sendContent(content);
-    if (!ok) setDraft(content);
+    await sendContent(content);
   };
 
   const handleFileSelected = (e) => {
@@ -829,11 +881,48 @@ export default function HomePage() {
                           {msg.content}
                         </div>
                       ) : null}
+                      {isOwn ? (
+                        <div className={`msg-status${msg.status === 'failed' ? ' failed' : ''}`}>
+                          {msg.status === 'sending' ? (
+                            'Sending...'
+                          ) : msg.status === 'failed' ? (
+                            <>
+                              <span>Failed</span>
+                              <button
+                                type="button"
+                                className="retry-btn"
+                                onClick={() => sendContent(msg.content, msg.attachment, msg.id)}
+                              >
+                                Retry
+                              </button>
+                            </>
+                          ) : activeTarget?.type === 'group' ? (
+                            (() => {
+                              const readers = (readReceipts.groupReads || [])
+                                .filter((r) => typeof msg.id === 'number' && r.lastReadId >= msg.id)
+                                .map((r) => r.displayName);
+                              return readers.length > 0 ? `Read by ${readers.join(', ')}` : 'Sent';
+                            })()
+                          ) : typeof msg.id === 'number' && readReceipts.peerLastReadId >= msg.id ? (
+                            'Read'
+                          ) : (
+                            'Sent'
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 );
               })
             )}
+          </div>
+
+          <div className="typing-bar">
+            {typingUsers.length === 1
+              ? `${typingUsers[0].displayName} is typing...`
+              : typingUsers.length > 1
+              ? `${typingUsers.map((t) => t.displayName).join(', ')} are typing...`
+              : ''}
           </div>
 
           {activeTarget && messages.length === 0 ? (
@@ -944,7 +1033,16 @@ export default function HomePage() {
                   : 'Select a chat...'
               }
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (e.target.value.trim()) {
+                  notifyTyping();
+                } else {
+                  clearTimeout(typingStopTimerRef.current);
+                  lastTypingSentRef.current = 0;
+                  sendTypingSignal(activeTargetRef.current, false);
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 const isMobile =

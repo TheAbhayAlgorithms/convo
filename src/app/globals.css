@@ -1119,12 +1119,39 @@ body {
 }
 
 .typing-bar {
-  min-height: 20px;
-  padding: 0 24px 4px;
-  font-size: 12px;
+  min-height: 22px;
+  padding: 2px 24px 4px;
+  font-size: 12.5px;
   color: var(--text-muted);
   display: flex;
   align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.msg-status {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.msg-status.failed {
+  color: var(--danger-text);
+}
+
+.retry-btn {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
 }
 
 .quick-suggestions {
