@@ -12,7 +12,7 @@ export const metadata = {
   title: 'SendIt — Private Workspace Chat',
   description: 'Invite-only 1-on-1 private workspace chat',
   icons: {
-    icon: '/logo.jpg',
+    icon: '/logo.png',
   },
 };
 

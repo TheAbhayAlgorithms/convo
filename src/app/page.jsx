@@ -195,7 +195,7 @@ export default function HomePage() {
         <div className="auth-card">
           <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 22, gap: 10 }}>
             <img
-              src="/logo.jpg"
+              src="/logo.png"
               alt="SendIt logo"
               width={56}
               height={56}
@@ -269,7 +269,7 @@ export default function HomePage() {
         <div className="sidebar-header">
           <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'center' }}>
             <img
-              src="/logo.jpg"
+              src="/logo.png"
               alt="SendIt logo"
               width={28}
               height={28}

@@ -152,7 +152,7 @@ export default function AdminPage() {
         <div className="auth-card">
           <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 12, gap: 10 }}>
             <img
-              src="/logo.jpg"
+              src="/logo.png"
               alt="SendIt logo"
               width={52}
               height={52}
@@ -212,7 +212,7 @@ export default function AdminPage() {
       <div className="admin-topbar">
         <div className="brand" style={{ marginBottom: 0 }}>
           <img
-            src="/logo.jpg"
+            src="/logo.png"
             alt="SendIt logo"
             width={36}
             height={36}
