@@ -21,6 +21,7 @@ export function createJsonDatabase(dbPath) {
     ],
     groups: [],
     group_members: [],
+    conversation_reads: [],
     messages: [],
     nextMessageId: 1,
   };
@@ -80,6 +81,11 @@ export function createJsonDatabase(dbPath) {
           if (sql.startsWith('SELECT status FROM group_members WHERE group_id = ? AND user_id = ?')) {
             return state.group_members.find(
               (m) => eqNoCase(m.group_id, args[0]) && eqNoCase(m.user_id, args[1])
+            );
+          }
+          if (sql.startsWith('SELECT last_read_id FROM conversation_reads WHERE user_id = ? AND conversation_key = ?')) {
+            return (state.conversation_reads || []).find(
+              (r) => eqNoCase(r.user_id, args[0]) && eqNoCase(r.conversation_key, args[1])
             );
           }
           return undefined;
@@ -143,6 +149,34 @@ export function createJsonDatabase(dbPath) {
                 };
               })
               .sort((a, b) => b.created_at.localeCompare(a.created_at));
+          }
+          if (sql.startsWith('SELECT conversation_key, last_read_id FROM conversation_reads WHERE user_id = ?')) {
+            return (state.conversation_reads || []).filter((r) => eqNoCase(r.user_id, args[0]));
+          }
+          if (sql.includes('FROM messages') && sql.includes('WHERE group_id IS NULL AND channel_id IS NULL AND (sender_id = ? OR recipient_id = ?)')) {
+            const [u1, u2] = args;
+            return state.messages
+              .filter(
+                (m) =>
+                  !m.channel_id &&
+                  !m.group_id &&
+                  (eqNoCase(m.sender_id, u1) || eqNoCase(m.recipient_id, u2))
+              )
+              .sort((a, b) => b.id - a.id)
+              .slice(0, 200);
+          }
+          if (sql.includes('FROM messages m') && sql.includes("WHERE gm.user_id = ? AND gm.status = 'accepted'") && sql.includes('m.content')) {
+            const [userId] = args;
+            return state.messages
+              .filter(
+                (m) =>
+                  m.group_id &&
+                  state.group_members.some(
+                    (gm) => eqNoCase(gm.group_id, m.group_id) && eqNoCase(gm.user_id, userId) && gm.status === 'accepted'
+                  )
+              )
+              .sort((a, b) => b.id - a.id)
+              .slice(0, 200);
           }
           if (sql.includes('SELECT sender_id, id FROM messages') && sql.includes('WHERE recipient_id = ?')) {
             const [userId] = args;
@@ -321,6 +355,26 @@ export function createJsonDatabase(dbPath) {
             state.messages.push({ id, sender_id, channel_id, recipient_id: null, content, created_at });
             persist();
             return { lastInsertRowid: id };
+          }
+          if (sql.startsWith('INSERT INTO conversation_reads')) {
+            const [user_id, conversation_key, last_read_id, updated_at] = args;
+            state.conversation_reads = state.conversation_reads || [];
+            state.conversation_reads.push({ user_id, conversation_key, last_read_id, updated_at });
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('UPDATE conversation_reads SET last_read_id = ?, updated_at = ? WHERE user_id = ? AND conversation_key = ?')) {
+            const [last_read_id, updated_at, user_id, conversation_key] = args;
+            state.conversation_reads = state.conversation_reads || [];
+            const row = state.conversation_reads.find(
+              (r) => eqNoCase(r.user_id, user_id) && eqNoCase(r.conversation_key, conversation_key)
+            );
+            if (row) {
+              row.last_read_id = last_read_id;
+              row.updated_at = updated_at;
+            }
+            persist();
+            return { changes: row ? 1 : 0 };
           }
           if (sql.startsWith('INSERT INTO groups')) {
             const [id, name, created_by, created_at] = args;

@@ -7,6 +7,17 @@ function isRecentlyOnline(lastSeenAt) {
   return Date.now() - new Date(lastSeenAt).getTime() < 15000;
 }
 
+function toPreview(m) {
+  return {
+    id: Number(m.id),
+    senderId: m.sender_id,
+    content: m.content || '',
+    attachmentName: m.attachment_name || null,
+    attachmentType: m.attachment_type || null,
+    createdAt: m.created_at,
+  };
+}
+
 export async function GET(request) {
   try {
     const db = getDb();
@@ -18,16 +29,66 @@ export async function GET(request) {
     const now = new Date().toISOString();
     await db.run('UPDATE users SET last_seen_at = ? WHERE user_id = ?', [now, currentUser.user_id]);
 
+    const readRows = await db.all(
+      'SELECT conversation_key, last_read_id FROM conversation_reads WHERE user_id = ?',
+      [currentUser.user_id]
+    );
+    const readMap = new Map();
+    for (const r of readRows) {
+      readMap.set(r.conversation_key.toLowerCase(), Number(r.last_read_id || 0));
+    }
+
+    const dmMessages = await db.all(
+      `SELECT id, sender_id, recipient_id, content, attachment_name, attachment_type, created_at
+       FROM messages
+       WHERE group_id IS NULL AND channel_id IS NULL AND (sender_id = ? OR recipient_id = ?)
+       ORDER BY id DESC
+       LIMIT 200`,
+      [currentUser.user_id, currentUser.user_id]
+    );
+
+    const dmLastMap = new Map();
+    const dmUnreadMap = new Map();
+    const myIdLower = currentUser.user_id.toLowerCase();
+
+    for (const m of dmMessages) {
+      const senderLower = String(m.sender_id).toLowerCase();
+      const recipientLower = String(m.recipient_id || '').toLowerCase();
+      const peerKey = senderLower === myIdLower ? recipientLower : senderLower;
+      if (!peerKey) continue;
+      if (!dmLastMap.has(peerKey)) {
+        dmLastMap.set(peerKey, toPreview(m));
+      }
+      if (senderLower !== myIdLower) {
+        const lastRead = readMap.get(`dm:${peerKey}`) || 0;
+        if (Number(m.id) > lastRead) {
+          dmUnreadMap.set(peerKey, (dmUnreadMap.get(peerKey) || 0) + 1);
+        }
+      }
+    }
+
     const userRows = await db.all(
       'SELECT user_id, display_name, last_seen_at FROM users WHERE is_active = 1 ORDER BY display_name ASC'
     );
 
-    const users = userRows.map((u) => ({
-      userId: u.user_id,
-      displayName: u.display_name,
-      lastSeenAt: u.last_seen_at,
-      online: u.user_id === currentUser.user_id ? true : isRecentlyOnline(u.last_seen_at),
-    }));
+    const users = userRows
+      .map((u) => {
+        const key = u.user_id.toLowerCase();
+        return {
+          userId: u.user_id,
+          displayName: u.display_name,
+          lastSeenAt: u.last_seen_at,
+          online: u.user_id === currentUser.user_id ? true : isRecentlyOnline(u.last_seen_at),
+          lastMessage: dmLastMap.get(key) || null,
+          unreadCount: dmUnreadMap.get(key) || 0,
+        };
+      })
+      .sort((a, b) => {
+        const ta = a.lastMessage?.createdAt || '';
+        const tb = b.lastMessage?.createdAt || '';
+        if (ta !== tb) return tb.localeCompare(ta);
+        return a.displayName.localeCompare(b.displayName);
+      });
 
     const groupRows = await db.all(
       `SELECT g.id, g.name, g.created_at,
@@ -39,11 +100,49 @@ export async function GET(request) {
       [currentUser.user_id]
     );
 
-    const groups = groupRows.map((g) => ({
-      id: g.id,
-      name: g.name,
-      memberCount: Number(g.member_count || 1),
-    }));
+    const groupMessages = await db.all(
+      `SELECT m.id, m.sender_id, m.group_id, m.content, m.attachment_name, m.attachment_type, m.created_at
+       FROM messages m
+       JOIN group_members gm ON gm.group_id = m.group_id
+       WHERE gm.user_id = ? AND gm.status = 'accepted'
+       ORDER BY m.id DESC
+       LIMIT 200`,
+      [currentUser.user_id]
+    );
+
+    const grpLastMap = new Map();
+    const grpUnreadMap = new Map();
+
+    for (const m of groupMessages) {
+      const gKey = String(m.group_id).toLowerCase();
+      if (!grpLastMap.has(gKey)) {
+        grpLastMap.set(gKey, toPreview(m));
+      }
+      if (String(m.sender_id).toLowerCase() !== myIdLower) {
+        const lastRead = readMap.get(`group:${gKey}`) || 0;
+        if (Number(m.id) > lastRead) {
+          grpUnreadMap.set(gKey, (grpUnreadMap.get(gKey) || 0) + 1);
+        }
+      }
+    }
+
+    const groups = groupRows
+      .map((g) => {
+        const key = g.id.toLowerCase();
+        return {
+          id: g.id,
+          name: g.name,
+          memberCount: Number(g.member_count || 1),
+          lastMessage: grpLastMap.get(key) || null,
+          unreadCount: grpUnreadMap.get(key) || 0,
+          createdAt: g.created_at,
+        };
+      })
+      .sort((a, b) => {
+        const ta = a.lastMessage?.createdAt || a.createdAt || '';
+        const tb = b.lastMessage?.createdAt || b.createdAt || '';
+        return tb.localeCompare(ta);
+      });
 
     const inviteRows = await db.all(
       `SELECT gm.group_id, g.name AS group_name, u.display_name AS invited_by_name, gm.created_at
@@ -61,23 +160,6 @@ export async function GET(request) {
       invitedByName: inv.invited_by_name || 'Someone',
     }));
 
-    const dmInbox = await db.all(
-      `SELECT sender_id, id FROM messages
-       WHERE recipient_id = ? AND group_id IS NULL AND channel_id IS NULL
-       ORDER BY id DESC
-       LIMIT 100`,
-      [currentUser.user_id]
-    );
-
-    const groupInbox = await db.all(
-      `SELECT m.group_id, m.id FROM messages m
-       JOIN group_members gm ON gm.group_id = m.group_id
-       WHERE gm.user_id = ? AND gm.status = 'accepted' AND m.sender_id != ?
-       ORDER BY m.id DESC
-       LIMIT 100`,
-      [currentUser.user_id, currentUser.user_id]
-    );
-
     return NextResponse.json({
       user: {
         userId: currentUser.user_id,
@@ -86,10 +168,6 @@ export async function GET(request) {
       users,
       groups,
       groupInvites,
-      recentIncoming: {
-        dms: dmInbox.map((r) => ({ senderId: r.sender_id, id: Number(r.id) })),
-        groups: groupInbox.map((r) => ({ groupId: r.group_id, id: Number(r.id) })),
-      },
     });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });

@@ -23,7 +23,7 @@ function toPostgresSql(rawSql) {
   let idx = 0;
   let sql = rawSql.replace(/\?/g, () => `$${++idx}`);
   sql = sql
-    .replace(/\b(m\.sender_id|m\.recipient_id|u\.user_id|gm\.user_id|user_id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
+    .replace(/\b(m\.sender_id|m\.recipient_id|u\.user_id|gm\.user_id|cr\.user_id|user_id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
     .replace(/\b(m\.channel_id|m\.group_id|gm\.group_id|g\.id|channels\.id|(?<!\.)id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)');
   return sql;
 }
@@ -109,6 +109,15 @@ function createPostgresAdapter(connectionString) {
           CREATE INDEX IF NOT EXISTS idx_messages_group ON messages(group_id, id);
           CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(sender_id, recipient_id, id);
           CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+          CREATE TABLE IF NOT EXISTS conversation_reads (
+            user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            conversation_key TEXT NOT NULL,
+            last_read_id INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, conversation_key)
+          );
+          CREATE INDEX IF NOT EXISTS idx_conversation_reads_user ON conversation_reads(user_id);
         `);
       })();
     }
@@ -254,6 +263,16 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     CREATE INDEX IF NOT EXISTS idx_messages_group ON messages(group_id, id);
     CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(sender_id, recipient_id, id);
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+    CREATE TABLE IF NOT EXISTS conversation_reads (
+      user_id TEXT NOT NULL COLLATE NOCASE,
+      conversation_key TEXT NOT NULL COLLATE NOCASE,
+      last_read_id INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, conversation_key),
+      FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_conversation_reads_user ON conversation_reads(user_id);
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all();

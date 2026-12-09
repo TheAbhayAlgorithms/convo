@@ -20,6 +20,30 @@ function isEmojiOnly(text) {
   return trimmed.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\s]/gu, '').length === 0;
 }
 
+function formatSidebarTime(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((startOfToday - startOfTarget) / 86400000);
+  if (diffDays === 0) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  if (diffDays === 1) {
+    return 'Yesterday';
+  }
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function formatPreviewText(lastMessage) {
+  if (!lastMessage) return '';
+  if (lastMessage.content) return lastMessage.content;
+  if (lastMessage.attachmentType?.startsWith('image/')) return 'Photo';
+  return lastMessage.attachmentName || 'File';
+}
+
 async function api(url, options = {}) {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
@@ -110,29 +134,21 @@ export default function HomePage() {
     });
   }, []);
 
-  const loadReadState = useCallback((uid) => {
-    try {
-      return JSON.parse(localStorage.getItem(`sendit_read_${uid}`) || '{}');
-    } catch {
-      return {};
-    }
-  }, []);
-
-  const markTargetRead = useCallback((uid, target, maxId) => {
+  const markTargetRead = useCallback(async (uid, target, maxId) => {
     if (!uid || !target || !maxId) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     const key = `${target.type}:${target.id}`;
-    const map = loadReadState(uid);
-    if ((map[key] || 0) < maxId) {
-      map[key] = maxId;
-      localStorage.setItem(`sendit_read_${uid}`, JSON.stringify(map));
-    }
     setUnreadMap((prev) => {
       if (!prev[key]) return prev;
       const next = { ...prev };
       delete next[key];
       return next;
     });
-  }, [loadReadState]);
+    await api('/api/chat/read', {
+      method: 'POST',
+      body: JSON.stringify({ conversationKey: key, lastReadId: maxId }),
+    }).catch(() => {});
+  }, []);
 
   const loadBootstrap = useCallback(async () => {
     const data = await api('/api/chat/bootstrap');
@@ -143,24 +159,19 @@ export default function HomePage() {
 
     const peers = data.users.filter((u) => u.userId !== data.user.userId);
     const acceptedGroups = data.groups || [];
-
-    const readMap = loadReadState(data.user.userId);
-    const nextUnread = {};
     const curr = activeTargetRef.current;
+    const isTabVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
 
-    for (const item of data.recentIncoming?.dms || []) {
-      const key = `dm:${item.senderId}`;
-      if (curr?.type === 'dm' && curr.id === item.senderId) continue;
-      if (item.id > (readMap[key] || 0)) {
-        nextUnread[key] = (nextUnread[key] || 0) + 1;
-      }
+    const nextUnread = {};
+    for (const g of acceptedGroups) {
+      const key = `group:${g.id}`;
+      if (curr?.type === 'group' && curr.id === g.id && isTabVisible) continue;
+      if (g.unreadCount > 0) nextUnread[key] = g.unreadCount;
     }
-    for (const item of data.recentIncoming?.groups || []) {
-      const key = `group:${item.groupId}`;
-      if (curr?.type === 'group' && curr.id === item.groupId) continue;
-      if (item.id > (readMap[key] || 0)) {
-        nextUnread[key] = (nextUnread[key] || 0) + 1;
-      }
+    for (const u of peers) {
+      const key = `dm:${u.userId}`;
+      if (curr?.type === 'dm' && curr.id === u.userId && isTabVisible) continue;
+      if (u.unreadCount > 0) nextUnread[key] = u.unreadCount;
     }
     setUnreadMap(nextUnread);
 
@@ -172,7 +183,7 @@ export default function HomePage() {
       return null;
     });
     return data;
-  }, [loadReadState]);
+  }, []);
 
   const loadMessages = useCallback(async (target, incremental = false) => {
     if (!target) {
@@ -277,6 +288,22 @@ export default function HomePage() {
     }, 1200);
     return () => clearInterval(timer);
   }, [user, loadBootstrap, loadMessages]);
+
+  // Mark active conversation read when tab becomes visible
+  useEffect(() => {
+    if (!user) return;
+    const onVisChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        activeTargetRef.current &&
+        lastSyncedIdRef.current > 0
+      ) {
+        markTargetRead(user.userId, activeTargetRef.current, lastSyncedIdRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => document.removeEventListener('visibilitychange', onVisChange);
+  }, [user, markTargetRead]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -624,23 +651,34 @@ export default function HomePage() {
                 No groups joined yet
               </div>
             ) : (
-              groups.map((grp) => (
-                <button
-                  key={grp.id}
-                  type="button"
-                  className={`nav-item${
-                    activeTarget?.type === 'group' && activeTarget.id === grp.id ? ' active' : ''
-                  }`}
-                  onClick={() => handleSelectTarget('group', grp.id)}
-                >
-                  <span className="nav-item-left">
-                    <span className="nav-item-label">{grp.name}</span>
-                  </span>
-                  {unreadMap[`group:${grp.id}`] ? (
-                    <span className="unread-badge">{unreadMap[`group:${grp.id}`]}</span>
-                  ) : null}
-                </button>
-              ))
+              groups.map((grp) => {
+                const preview = formatPreviewText(grp.lastMessage);
+                const time = formatSidebarTime(grp.lastMessage?.createdAt);
+                const count = unreadMap[`group:${grp.id}`] || 0;
+                return (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    className={`nav-item${
+                      activeTarget?.type === 'group' && activeTarget.id === grp.id ? ' active' : ''
+                    }`}
+                    onClick={() => handleSelectTarget('group', grp.id)}
+                  >
+                    <div className="nav-item-top">
+                      <span className="nav-item-left">
+                        <span className="nav-item-label">{grp.name}</span>
+                      </span>
+                      {time ? <span className="nav-item-time">{time}</span> : null}
+                    </div>
+                    {preview || count > 0 ? (
+                      <div className="nav-item-bottom">
+                        <span className="nav-item-preview">{preview || 'No messages yet'}</span>
+                        {count > 0 ? <span className="unread-badge">{count}</span> : null}
+                      </div>
+                    ) : null}
+                  </button>
+                );
+              })
             )}
           </div>
 
@@ -651,24 +689,35 @@ export default function HomePage() {
                 No other users added yet
               </div>
             ) : (
-              peers.map((peer) => (
-                <button
-                  key={peer.userId}
-                  type="button"
-                  className={`nav-item${
-                    activeTarget?.type === 'dm' && activeTarget.id === peer.userId ? ' active' : ''
-                  }`}
-                  onClick={() => handleSelectTarget('dm', peer.userId)}
-                >
-                  <span className="nav-item-left">
-                    <span className={`status-dot${peer.online ? ' online' : ''}`} />
-                    <span className="nav-item-label">{peer.displayName}</span>
-                  </span>
-                  {unreadMap[`dm:${peer.userId}`] ? (
-                    <span className="unread-badge">{unreadMap[`dm:${peer.userId}`]}</span>
-                  ) : null}
-                </button>
-              ))
+              peers.map((peer) => {
+                const preview = formatPreviewText(peer.lastMessage);
+                const time = formatSidebarTime(peer.lastMessage?.createdAt);
+                const count = unreadMap[`dm:${peer.userId}`] || 0;
+                return (
+                  <button
+                    key={peer.userId}
+                    type="button"
+                    className={`nav-item${
+                      activeTarget?.type === 'dm' && activeTarget.id === peer.userId ? ' active' : ''
+                    }`}
+                    onClick={() => handleSelectTarget('dm', peer.userId)}
+                  >
+                    <div className="nav-item-top">
+                      <span className="nav-item-left">
+                        <span className={`status-dot${peer.online ? ' online' : ''}`} />
+                        <span className="nav-item-label">{peer.displayName}</span>
+                      </span>
+                      {time ? <span className="nav-item-time">{time}</span> : null}
+                    </div>
+                    {preview || count > 0 ? (
+                      <div className="nav-item-bottom">
+                        <span className="nav-item-preview">{preview || 'No messages yet'}</span>
+                        {count > 0 ? <span className="unread-badge">{count}</span> : null}
+                      </div>
+                    ) : null}
+                  </button>
+                );
+              })
             )}
           </div>
         </div>
