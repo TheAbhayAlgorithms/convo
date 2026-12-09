@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../lib/db.js';
 import { requireUserFromRequest } from '../../../../lib/auth.js';
+import {
+  broadcastRealtimeEvent,
+  getConversationScopeKey,
+  getRealtimeChannelName,
+} from '../../../../lib/realtime-server.js';
 
 export async function POST(request) {
   try {
@@ -37,6 +42,7 @@ export async function POST(request) {
       [currentUser.user_id, conversationKey]
     );
 
+    let effectiveReadId = lastReadId;
     if (!existing) {
       await db.run(
         'INSERT INTO conversation_reads (user_id, conversation_key, last_read_id, updated_at) VALUES (?, ?, ?, ?)',
@@ -47,9 +53,21 @@ export async function POST(request) {
         'UPDATE conversation_reads SET last_read_id = ?, updated_at = ? WHERE user_id = ? AND conversation_key = ?',
         [lastReadId, now, currentUser.user_id, conversationKey]
       );
+    } else {
+      effectiveReadId = Number(existing.last_read_id || 0);
     }
 
-    return NextResponse.json({ ok: true, lastReadId });
+    const scopeKey = conversationKey.startsWith('group:')
+      ? getConversationScopeKey('group', conversationKey.slice('group:'.length))
+      : getConversationScopeKey('dm', currentUser.user_id, conversationKey.slice('dm:'.length));
+
+    await broadcastRealtimeEvent(getRealtimeChannelName(scopeKey), 'read', {
+      userId: currentUser.user_id,
+      displayName: currentUser.display_name,
+      lastReadId: effectiveReadId,
+    });
+
+    return NextResponse.json({ ok: true, lastReadId: effectiveReadId });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });
   }
