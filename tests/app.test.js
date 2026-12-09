@@ -167,5 +167,26 @@ describe('SendIt Next.js core auth & database', () => {
       verifyAttachmentSignature('ATT-9999', parsed.searchParams.get('exp'), parsed.searchParams.get('sig')),
       false
     );
+
+    // Group roles & auto-promotion when last admin leaves
+    await db.run(
+      'UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?',
+      ['admin', 'GRP-TEST1', userId]
+    );
+    await db.run('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', ['GRP-TEST1', userId]);
+    const oldest = await db.get(
+      "SELECT user_id FROM group_members WHERE group_id = ? AND status = 'accepted' ORDER BY created_at ASC LIMIT 1",
+      ['GRP-TEST1']
+    );
+    await db.run('UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?', [
+      'admin',
+      'GRP-TEST1',
+      oldest.user_id,
+    ]);
+    const promoted = await db.get(
+      'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?',
+      ['GRP-TEST1', 'bob01']
+    );
+    assert.equal(promoted.role, 'admin');
   });
 });

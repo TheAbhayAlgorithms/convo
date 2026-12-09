@@ -906,6 +906,46 @@ body {
   min-width: 0;
 }
 
+.chat-header-target {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  padding: 4px 8px 4px 4px;
+  border-radius: 12px;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+
+.chat-header-target.clickable {
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.chat-header-target.clickable:hover {
+  background: var(--surface-hover);
+}
+
+.role-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  text-transform: capitalize;
+}
+
+.role-pill.admin {
+  background: var(--lemon-tint);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
 .chat-header-actions {
   display: flex;
   align-items: center;
