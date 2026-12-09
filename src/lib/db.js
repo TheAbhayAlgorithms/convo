@@ -23,8 +23,9 @@ function toPostgresSql(rawSql) {
   let idx = 0;
   let sql = rawSql.replace(/\?/g, () => `$${++idx}`);
   sql = sql
-    .replace(/\b(m\.sender_id|m\.recipient_id|u\.user_id|gm\.user_id|cr\.user_id|user_id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
-    .replace(/\b(m\.channel_id|m\.group_id|gm\.group_id|g\.id|channels\.id|(?<!\.)id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)');
+    .replace(/\b(m\.sender_id|m\.recipient_id|u\.user_id|gm\.user_id|cr\.user_id|ts\.user_id|user_id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
+    .replace(/\b(m\.channel_id|m\.group_id|gm\.group_id|g\.id|channels\.id|(?<!\.)id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
+    .replace(/\b(cr\.conversation_key|ts\.conversation_key|conversation_key)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)');
   return sql;
 }
 
@@ -118,6 +119,15 @@ function createPostgresAdapter(connectionString) {
             PRIMARY KEY (user_id, conversation_key)
           );
           CREATE INDEX IF NOT EXISTS idx_conversation_reads_user ON conversation_reads(user_id);
+
+          CREATE TABLE IF NOT EXISTS typing_status (
+            conversation_key TEXT NOT NULL,
+            user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            display_name TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            PRIMARY KEY (conversation_key, user_id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_typing_status_conv ON typing_status(conversation_key, expires_at);
         `);
       })();
     }
@@ -273,6 +283,16 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_conversation_reads_user ON conversation_reads(user_id);
+
+    CREATE TABLE IF NOT EXISTS typing_status (
+      conversation_key TEXT NOT NULL COLLATE NOCASE,
+      user_id TEXT NOT NULL COLLATE NOCASE,
+      display_name TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      PRIMARY KEY (conversation_key, user_id),
+      FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_typing_status_conv ON typing_status(conversation_key, expires_at);
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all();

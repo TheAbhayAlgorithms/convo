@@ -22,6 +22,7 @@ export function createJsonDatabase(dbPath) {
     groups: [],
     group_members: [],
     conversation_reads: [],
+    typing_status: [],
     messages: [],
     nextMessageId: 1,
   };
@@ -88,6 +89,11 @@ export function createJsonDatabase(dbPath) {
               (r) => eqNoCase(r.user_id, args[0]) && eqNoCase(r.conversation_key, args[1])
             );
           }
+          if (sql.startsWith('SELECT expires_at FROM typing_status WHERE conversation_key = ? AND user_id = ?')) {
+            return (state.typing_status || []).find(
+              (t) => eqNoCase(t.conversation_key, args[0]) && eqNoCase(t.user_id, args[1])
+            );
+          }
           return undefined;
         },
 
@@ -152,6 +158,28 @@ export function createJsonDatabase(dbPath) {
           }
           if (sql.startsWith('SELECT conversation_key, last_read_id FROM conversation_reads WHERE user_id = ?')) {
             return (state.conversation_reads || []).filter((r) => eqNoCase(r.user_id, args[0]));
+          }
+          if (sql.includes('FROM conversation_reads cr') && sql.includes('WHERE cr.conversation_key = ?')) {
+            const [convKey, excludeUserId] = args;
+            return (state.conversation_reads || [])
+              .filter((cr) => eqNoCase(cr.conversation_key, convKey) && !eqNoCase(cr.user_id, excludeUserId))
+              .map((cr) => {
+                const u = state.users.find((usr) => eqNoCase(usr.user_id, cr.user_id));
+                return {
+                  user_id: cr.user_id,
+                  display_name: u ? u.display_name : cr.user_id,
+                  last_read_id: cr.last_read_id,
+                };
+              });
+          }
+          if (sql.startsWith('SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ?')) {
+            const [convKey, nowIso, excludeUserId] = args;
+            return (state.typing_status || []).filter(
+              (t) =>
+                eqNoCase(t.conversation_key, convKey) &&
+                t.expires_at > nowIso &&
+                (!excludeUserId || !eqNoCase(t.user_id, excludeUserId))
+            );
           }
           if (sql.includes('FROM messages') && sql.includes('WHERE group_id IS NULL AND channel_id IS NULL AND (sender_id = ? OR recipient_id = ?)')) {
             const [u1, u2] = args;
@@ -372,6 +400,32 @@ export function createJsonDatabase(dbPath) {
             if (row) {
               row.last_read_id = last_read_id;
               row.updated_at = updated_at;
+            }
+            persist();
+            return { changes: row ? 1 : 0 };
+          }
+          if (sql.startsWith('DELETE FROM typing_status WHERE conversation_key = ? AND user_id = ?')) {
+            state.typing_status = (state.typing_status || []).filter(
+              (t) => !(eqNoCase(t.conversation_key, args[0]) && eqNoCase(t.user_id, args[1]))
+            );
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('INSERT INTO typing_status')) {
+            const [conversation_key, user_id, display_name, expires_at] = args;
+            state.typing_status = state.typing_status || [];
+            state.typing_status.push({ conversation_key, user_id, display_name, expires_at });
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('UPDATE typing_status SET display_name = ?, expires_at = ? WHERE conversation_key = ? AND user_id = ?')) {
+            const [display_name, expires_at, conversation_key, user_id] = args;
+            const row = (state.typing_status || []).find(
+              (t) => eqNoCase(t.conversation_key, conversation_key) && eqNoCase(t.user_id, user_id)
+            );
+            if (row) {
+              row.display_name = display_name;
+              row.expires_at = expires_at;
             }
             persist();
             return { changes: row ? 1 : 0 };

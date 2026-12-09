@@ -41,7 +41,11 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Provide dmWith or groupId' }, { status: 400 });
     }
 
+    const nowIso = new Date().toISOString();
     let rows;
+    let typingUsers = [];
+    let readReceipts = { peerLastReadId: 0, groupReads: [] };
+
     if (groupId) {
       const membership = await db.get(
         'SELECT status FROM group_members WHERE group_id = ? AND user_id = ?',
@@ -50,6 +54,25 @@ export async function GET(request) {
       if (!membership || membership.status !== 'accepted') {
         return NextResponse.json({ error: 'You are not a member of this group' }, { status: 403 });
       }
+
+      const typingRows = await db.all(
+        'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ? AND user_id != ?',
+        [`group:${groupId}`, nowIso, currentUser.user_id]
+      );
+      typingUsers = typingRows.map((t) => ({ userId: t.user_id, displayName: t.display_name }));
+
+      const groupReadRows = await db.all(
+        `SELECT cr.user_id, u.display_name, cr.last_read_id
+         FROM conversation_reads cr
+         JOIN users u ON u.user_id = cr.user_id
+         WHERE cr.conversation_key = ? AND cr.user_id != ?`,
+        [`group:${groupId}`, currentUser.user_id]
+      );
+      readReceipts.groupReads = groupReadRows.map((r) => ({
+        userId: r.user_id,
+        displayName: r.display_name,
+        lastReadId: Number(r.last_read_id || 0),
+      }));
 
       if (afterId > 0) {
         rows = await db.all(
@@ -62,7 +85,7 @@ export async function GET(request) {
            LIMIT ?`,
           [groupId, afterId, limit]
         );
-        return NextResponse.json({ messages: rows.map(mapMessageRow) });
+        return NextResponse.json({ messages: rows.map(mapMessageRow), typingUsers, readReceipts });
       }
 
       rows = await db.all(
@@ -81,6 +104,18 @@ export async function GET(request) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
       }
 
+      const typingRows = await db.all(
+        'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ? AND user_id != ?',
+        [`dm:${currentUser.user_id}:from:${peer.user_id}`, nowIso, currentUser.user_id]
+      );
+      typingUsers = typingRows.map((t) => ({ userId: t.user_id, displayName: t.display_name }));
+
+      const peerRead = await db.get(
+        'SELECT last_read_id FROM conversation_reads WHERE user_id = ? AND conversation_key = ?',
+        [peer.user_id, `dm:${currentUser.user_id}`]
+      );
+      readReceipts.peerLastReadId = Number(peerRead?.last_read_id || 0);
+
       if (afterId > 0) {
         rows = await db.all(
           `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
@@ -93,7 +128,7 @@ export async function GET(request) {
            LIMIT ?`,
           [afterId, currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, limit]
         );
-        return NextResponse.json({ messages: rows.map(mapMessageRow) });
+        return NextResponse.json({ messages: rows.map(mapMessageRow), typingUsers, readReceipts });
       }
 
       rows = await db.all(
@@ -109,7 +144,7 @@ export async function GET(request) {
       );
     }
 
-    return NextResponse.json({ messages: rows.reverse().map(mapMessageRow) });
+    return NextResponse.json({ messages: rows.reverse().map(mapMessageRow), typingUsers, readReceipts });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });
   }
