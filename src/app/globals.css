@@ -574,18 +574,29 @@ body {
   color: var(--emerald-text);
 }
 
-/* ---------- Chat Workspace Layout (Black + Lemon Card Style) ---------- */
+/* ---------- Chat Workspace Layout (Bounded Desktop Frame + Full Mobile) ---------- */
 .chat-layout {
   position: fixed;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   width: 100%;
+  max-width: 1120px;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background: var(--bg-canvas);
   padding: 14px;
   gap: 14px;
+}
+
+@media (min-width: 1121px) {
+  .chat-layout {
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
 }
 
 .sidebar {
