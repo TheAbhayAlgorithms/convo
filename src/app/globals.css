@@ -1919,3 +1919,13 @@ th {
   border-radius: 999px;
   padding: 3px 11px;
 }
+
+.msg-row.grouped {
+  margin-top: -10px;
+}
+
+.msg-avatar-spacer {
+  visibility: hidden;
+  height: 0;
+  margin-top: 0;
+}

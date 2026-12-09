@@ -1735,9 +1735,19 @@ export default function HomePage() {
               </div>
             ) : messages.length === 0 ? null : (
               messages.map((msg, idx) => {
+                const prevMsg = idx > 0 ? messages[idx - 1] : null;
                 const dateKey = getDateKey(msg.createdAt);
-                const prevDateKey = idx > 0 ? getDateKey(messages[idx - 1].createdAt) : null;
+                const prevDateKey = prevMsg ? getDateKey(prevMsg.createdAt) : null;
                 const showDateSep = Boolean(dateKey && dateKey !== prevDateKey);
+                const isGrouped =
+                  !showDateSep &&
+                  Boolean(prevMsg) &&
+                  String(prevMsg.senderId || '').toLowerCase() ===
+                    String(msg.senderId || '').toLowerCase() &&
+                  Math.abs(
+                    new Date(msg.createdAt).getTime() - new Date(prevMsg.createdAt).getTime()
+                  ) <=
+                    5 * 60 * 1000;
                 const isOwn =
                   String(msg.senderId || '').toLowerCase() ===
                   String(user.userId || '').toLowerCase();
@@ -1762,6 +1772,7 @@ export default function HomePage() {
                     <MessageRow
                       msg={msg}
                       isOwn={isOwn}
+                      grouped={isGrouped}
                       statusLabel={statusLabel}
                       onRetry={handleRetryMessage}
                       onDeleteFailed={handleDeleteFailedMessage}

@@ -11,6 +11,7 @@ function isEmojiOnly(text) {
 export const MessageRow = memo(function MessageRow({
   msg,
   isOwn,
+  grouped = false,
   statusLabel,
   onRetry,
   onDeleteFailed,
@@ -30,13 +31,19 @@ export const MessageRow = memo(function MessageRow({
   });
 
   return (
-    <div className={`msg-row${isOwn ? ' own' : ''}`}>
-      <div className="msg-avatar">{initials}</div>
+    <div className={`msg-row${isOwn ? ' own' : ''}${grouped ? ' grouped' : ''}`}>
+      {grouped ? (
+        <div className="msg-avatar msg-avatar-spacer" aria-hidden="true" />
+      ) : (
+        <div className="msg-avatar">{initials}</div>
+      )}
       <div className="msg-bubble-wrap">
-        <div className="msg-meta">
-          <span className="msg-sender">{isOwn ? 'You' : msg.senderName}</span>
-          <span className="msg-time">{timeStr}</span>
-        </div>
+        {!grouped ? (
+          <div className="msg-meta">
+            <span className="msg-sender">{isOwn ? 'You' : msg.senderName}</span>
+            <span className="msg-time">{timeStr}</span>
+          </div>
+        ) : null}
         {msg.attachment ? (
           msg.attachment.mimeType?.startsWith('image/') ? (
             <img
