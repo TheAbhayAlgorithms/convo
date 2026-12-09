@@ -80,7 +80,10 @@ export default function HomePage() {
   const [groupError, setGroupError] = useState('');
   const [creatingGroup, setCreatingGroup] = useState(false);
 
-  // Group Info panel state
+  // Browser notifications state
+  const [notifStatus, setNotifStatus] = useState('default'); // 'default' | 'granted' | 'denied' | 'unsupported'
+  const notifiedIdsRef = useRef(new Set());
+  const bootstrapInitializedRef = useRef(false);
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [groupInfo, setGroupInfo] = useState(null);
   const [groupInfoLoading, setGroupInfoLoading] = useState(false);
@@ -166,6 +169,49 @@ export default function HomePage() {
     }).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifStatus('unsupported');
+    } else {
+      setNotifStatus(Notification.permission);
+    }
+  }, []);
+
+  const requestNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifStatus('unsupported');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifStatus(perm);
+    } catch {
+      setNotifStatus('denied');
+    }
+  };
+
+  const fireNotification = useCallback((msgId, title, body, target) => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    if (notifiedIdsRef.current.has(msgId)) return;
+    notifiedIdsRef.current.add(msgId);
+    try {
+      const n = new Notification(title, {
+        body,
+        icon: '/logo.png',
+        tag: `${target.type}:${target.id}`,
+      });
+      n.onclick = () => {
+        window.focus();
+        setActiveTarget(target);
+        setSidebarOpen(false);
+        n.close();
+      };
+    } catch {
+      // Ignore environments where Notification constructor is restricted
+    }
+  }, []);
+
   const loadBootstrap = useCallback(async () => {
     const data = await api('/api/chat/bootstrap');
     setUser(data.user);
@@ -177,6 +223,44 @@ export default function HomePage() {
     const acceptedGroups = data.groups || [];
     const curr = activeTargetRef.current;
     const isTabVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const myIdLower = data.user.userId.toLowerCase();
+
+    if (!bootstrapInitializedRef.current) {
+      for (const g of acceptedGroups) {
+        if (g.lastMessage?.id) notifiedIdsRef.current.add(g.lastMessage.id);
+      }
+      for (const u of peers) {
+        if (u.lastMessage?.id) notifiedIdsRef.current.add(u.lastMessage.id);
+      }
+      bootstrapInitializedRef.current = true;
+    } else {
+      for (const g of acceptedGroups) {
+        const lm = g.lastMessage;
+        if (!lm || String(lm.senderId).toLowerCase() === myIdLower) continue;
+        const isOpenAndVisible = isTabVisible && curr?.type === 'group' && curr.id === g.id;
+        if (!isOpenAndVisible) {
+          fireNotification(
+            lm.id,
+            g.name,
+            formatPreviewText(lm),
+            { type: 'group', id: g.id }
+          );
+        }
+      }
+      for (const u of peers) {
+        const lm = u.lastMessage;
+        if (!lm || String(lm.senderId).toLowerCase() === myIdLower) continue;
+        const isOpenAndVisible = isTabVisible && curr?.type === 'dm' && curr.id === u.userId;
+        if (!isOpenAndVisible) {
+          fireNotification(
+            lm.id,
+            u.displayName,
+            formatPreviewText(lm),
+            { type: 'dm', id: u.userId }
+          );
+        }
+      }
+    }
 
     const nextUnread = {};
     for (const g of acceptedGroups) {
@@ -248,6 +332,18 @@ export default function HomePage() {
       });
       if (user?.userId && document.visibilityState === 'visible') {
         markTargetRead(user.userId, target, maxId);
+      } else if (user?.userId && document.visibilityState !== 'visible') {
+        const myIdLower = user.userId.toLowerCase();
+        for (const m of incoming) {
+          if (String(m.senderId).toLowerCase() !== myIdLower) {
+            fireNotification(
+              m.id,
+              m.senderName || m.senderId,
+              m.content || (m.attachment?.mimeType?.startsWith('image/') ? 'Photo' : m.attachment?.name || 'File'),
+              target
+            );
+          }
+        }
       }
       scrollToBottom();
     } else {
@@ -1179,6 +1275,31 @@ export default function HomePage() {
           </div>
 
           <div className="chat-header-actions">
+            {notifStatus === 'default' ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={requestNotifications}
+              >
+                Enable notifications
+              </button>
+            ) : notifStatus === 'granted' ? (
+              <span
+                className="role-pill"
+                style={{ padding: '5px 10px' }}
+                title="Browser notifications enabled"
+              >
+                Alerts on
+              </span>
+            ) : notifStatus === 'denied' ? (
+              <span
+                className="role-pill"
+                style={{ padding: '5px 10px' }}
+                title="Notifications blocked in browser settings"
+              >
+                Alerts blocked
+              </span>
+            ) : null}
             <ThemeToggle />
           </div>
         </header>
