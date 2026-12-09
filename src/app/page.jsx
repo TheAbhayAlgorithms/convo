@@ -60,6 +60,28 @@ export default function HomePage() {
   const [shakeKey, setShakeKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
+  // Visual viewport tracking so mobile keyboard leaves zero extra gap
+  const [vvStyle, setVvStyle] = useState(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const update = () => {
+      setVvStyle({
+        height: `${vv.height}px`,
+        top: `${vv.offsetTop}px`,
+        bottom: 'auto',
+      });
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, []);
+
   // Composer state
   const [draft, setDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -457,7 +479,7 @@ export default function HomePage() {
     activeTarget?.type === 'group' ? groups.find((g) => g.id === activeTarget.id) : null;
 
   return (
-    <section className="chat-layout">
+    <section className="chat-layout" style={vvStyle || undefined}>
       <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
         <div className="sidebar-header">
           <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'flex-start' }}>
