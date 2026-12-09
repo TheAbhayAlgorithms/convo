@@ -212,7 +212,7 @@ export default function AdminPage() {
       <div className="admin-topbar">
         <div className="brand" style={{ marginBottom: 0 }}>
           <img
-            src="/logo.png"
+            src="/logo.png?v=2"
             alt="404null logo"
             width={36}
             height={36}
