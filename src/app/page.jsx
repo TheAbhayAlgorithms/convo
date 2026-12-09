@@ -1,11 +1,47 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { EyeMorph } from '../components/EyeMorph.jsx';
+import { MessageRow } from '../components/MessageRow.jsx';
 import { OtpInput } from '../components/OtpInput.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { formatFileSize, validateAttachmentFile } from '../lib/config.js';
+import { getSupabaseBrowserClient } from '../lib/realtime-client.js';
+
+const SIDEBAR_CACHE_KEY = 'sendit_sidebar_cache_v1';
+
+function mergeAndSortMessages(prev, incoming, replaceTempId = null) {
+  const byNumericId = new Map();
+  const temps = [];
+
+  for (const m of prev) {
+    if (replaceTempId && m.id === replaceTempId) continue;
+    if (typeof m.id === 'number') {
+      byNumericId.set(m.id, m);
+    } else {
+      temps.push(m);
+    }
+  }
+
+  for (const m of incoming) {
+    if (typeof m.id === 'number') {
+      byNumericId.set(m.id, m);
+    } else if (!temps.some((t) => t.id === m.id)) {
+      temps.push(m);
+    }
+  }
+
+  const confirmed = Array.from(byNumericId.values()).sort((a, b) => {
+    const ta = new Date(a.createdAt).getTime();
+    const tb = new Date(b.createdAt).getTime();
+    if (ta !== tb) return ta - tb;
+    return a.id - b.id;
+  });
+
+  temps.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  return [...confirmed, ...temps];
+}
 
 const SUGGESTIONS = ['👋', 'Hey!', "What's up?"];
 
@@ -78,9 +114,15 @@ export default function HomePage() {
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
   const [groupInvites, setGroupInvites] = useState([]);
+  const [realtimeInfo, setRealtimeInfo] = useState({ enabled: false, userChannel: null });
+  const [reconnecting, setReconnecting] = useState(false);
   // activeTarget: { type: 'dm' | 'group', id: string } | null
   const [activeTarget, setActiveTarget] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [newMsgCount, setNewMsgCount] = useState(0);
   const [unreadMap, setUnreadMap] = useState({});
   const [typingUsers, setTypingUsers] = useState([]);
   const [readReceipts, setReadReceipts] = useState({ peerLastReadId: 0, groupReads: [] });
@@ -160,16 +202,41 @@ export default function HomePage() {
   const pollInFlightRef = useRef(false);
   const lastTypingSentRef = useRef(0);
   const typingStopTimerRef = useRef(null);
+  const isNearBottomRef = useRef(true);
+  const readTimerRef = useRef(null);
+  const convChannelRef = useRef(null);
+  const userChannelRef = useRef(null);
+  const realtimeTypingRef = useRef(new Map());
+  const typingSweepTimerRef = useRef(null);
+
+  // Instant sidebar hydration from localStorage cache
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SIDEBAR_CACHE_KEY);
+      if (!raw) return;
+      const cached = JSON.parse(raw);
+      if (cached?.user && Array.isArray(cached.users) && Array.isArray(cached.groups)) {
+        setUser(cached.user);
+        setUsers(cached.users);
+        setGroups(cached.groups);
+        setCheckingAuth(false);
+      }
+    } catch {
+      // Ignore corrupt cache
+    }
+  }, []);
 
   const scrollToBottom = useCallback(() => {
     const el = messagesContainerRef.current;
     if (!el) return;
+    isNearBottomRef.current = true;
+    setNewMsgCount(0);
     requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });
   }, []);
 
-  const markTargetRead = useCallback(async (uid, target, maxId) => {
+  const markTargetRead = useCallback((uid, target, maxId) => {
     if (!uid || !target || !maxId) return;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     const key = `${target.type}:${target.id}`;
@@ -179,18 +246,13 @@ export default function HomePage() {
       delete next[key];
       return next;
     });
-    await api('/api/chat/read', {
-      method: 'POST',
-      body: JSON.stringify({ conversationKey: key, lastReadId: maxId }),
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setNotifStatus('unsupported');
-    } else {
-      setNotifStatus(Notification.permission);
-    }
+    clearTimeout(readTimerRef.current);
+    readTimerRef.current = setTimeout(() => {
+      api('/api/chat/read', {
+        method: 'POST',
+        body: JSON.stringify({ conversationKey: key, lastReadId: maxId }),
+      }).catch(() => {});
+    }, 350);
   }, []);
 
   useEffect(() => {
