@@ -19,6 +19,8 @@ export function createJsonDatabase(dbPath) {
         created_at: new Date().toISOString(),
       },
     ],
+    groups: [],
+    group_members: [],
     messages: [],
     nextMessageId: 1,
   };
@@ -72,6 +74,14 @@ export function createJsonDatabase(dbPath) {
           if (sql.startsWith('SELECT id FROM channels WHERE id = ?')) {
             return state.channels.find((c) => eqNoCase(c.id, args[0]));
           }
+          if (sql.startsWith('SELECT id, name FROM groups WHERE id = ?')) {
+            return state.groups.find((g) => eqNoCase(g.id, args[0]));
+          }
+          if (sql.startsWith('SELECT status FROM group_members WHERE group_id = ? AND user_id = ?')) {
+            return state.group_members.find(
+              (m) => eqNoCase(m.group_id, args[0]) && eqNoCase(m.user_id, args[1])
+            );
+          }
           return undefined;
         },
 
@@ -100,12 +110,58 @@ export function createJsonDatabase(dbPath) {
                 return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
               });
           }
+          if (sql.includes('FROM groups g') && sql.includes("gm.status = 'accepted'")) {
+            const [userId] = args;
+            return state.groups
+              .filter((g) =>
+                state.group_members.some(
+                  (m) => eqNoCase(m.group_id, g.id) && eqNoCase(m.user_id, userId) && m.status === 'accepted'
+                )
+              )
+              .map((g) => ({
+                id: g.id,
+                name: g.name,
+                created_at: g.created_at,
+                member_count: state.group_members.filter(
+                  (m) => eqNoCase(m.group_id, g.id) && m.status === 'accepted'
+                ).length,
+              }))
+              .sort((a, b) => b.created_at.localeCompare(a.created_at));
+          }
+          if (sql.includes('FROM group_members gm') && sql.includes("gm.status = 'pending'")) {
+            const [userId] = args;
+            return state.group_members
+              .filter((m) => eqNoCase(m.user_id, userId) && m.status === 'pending')
+              .map((m) => {
+                const g = state.groups.find((grp) => eqNoCase(grp.id, m.group_id));
+                const inviter = state.users.find((u) => eqNoCase(u.user_id, m.invited_by));
+                return {
+                  group_id: m.group_id,
+                  group_name: g ? g.name : m.group_id,
+                  invited_by_name: inviter ? inviter.display_name : m.invited_by,
+                  created_at: m.created_at,
+                };
+              })
+              .sort((a, b) => b.created_at.localeCompare(a.created_at));
+          }
+          if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ?')) {
+            const [groupId, limit] = args;
+            return state.messages
+              .filter((m) => m.group_id && eqNoCase(m.group_id, groupId))
+              .sort((a, b) => b.id - a.id)
+              .slice(0, limit)
+              .map((m) => {
+                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
+                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
+              });
+          }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.channel_id IS NULL')) {
             const [u1, u2, , , limit] = args;
             return state.messages
               .filter(
                 (m) =>
                   !m.channel_id &&
+                  !m.group_id &&
                   ((eqNoCase(m.sender_id, u1) && eqNoCase(m.recipient_id, u2)) ||
                     (eqNoCase(m.sender_id, u2) && eqNoCase(m.recipient_id, u1)))
               )
@@ -211,6 +267,39 @@ export function createJsonDatabase(dbPath) {
             const [sender_id, channel_id, content, created_at] = args;
             const id = state.nextMessageId++;
             state.messages.push({ id, sender_id, channel_id, recipient_id: null, content, created_at });
+            persist();
+            return { lastInsertRowid: id };
+          }
+          if (sql.startsWith('INSERT INTO groups')) {
+            const [id, name, created_by, created_at] = args;
+            state.groups.push({ id, name, created_by, created_at });
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('INSERT INTO group_members')) {
+            const [group_id, user_id, status, invited_by, created_at] = args;
+            const existing = state.group_members.find(
+              (m) => eqNoCase(m.group_id, group_id) && eqNoCase(m.user_id, user_id)
+            );
+            if (!existing) {
+              state.group_members.push({ group_id, user_id, status, invited_by, created_at });
+            }
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('UPDATE group_members SET status = ? WHERE group_id = ? AND user_id = ?')) {
+            const [status, group_id, user_id] = args;
+            const member = state.group_members.find(
+              (m) => eqNoCase(m.group_id, group_id) && eqNoCase(m.user_id, user_id)
+            );
+            if (member) member.status = status;
+            persist();
+            return { changes: member ? 1 : 0 };
+          }
+          if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')) {
+            const [sender_id, group_id, content, created_at] = args;
+            const id = state.nextMessageId++;
+            state.messages.push({ id, sender_id, channel_id: null, group_id, recipient_id: null, content, created_at });
             persist();
             return { lastInsertRowid: id };
           }

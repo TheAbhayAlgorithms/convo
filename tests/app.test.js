@@ -70,5 +70,59 @@ describe('SendIt Next.js core auth & database', () => {
     await deleteUserSessions(db, userId);
     const revoked = await getSession(db, rawToken, 'user');
     assert.equal(revoked, null);
+
+    // Group creation, pending invite visibility, accept/reject & group messaging
+    const charliePin = hashPin('112233');
+    await db.run(
+      'INSERT INTO users (user_id, display_name, pin_hash, pin_salt, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
+      ['charlie01', 'Charlie', charliePin.hash, charliePin.salt, new Date().toISOString()]
+    );
+
+    const now = new Date().toISOString();
+    await db.run('INSERT INTO groups (id, name, created_by, created_at) VALUES (?, ?, ?, ?)', [
+      'GRP-TEST1',
+      'Weekend',
+      userId,
+      now,
+    ]);
+    await db.run(
+      'INSERT INTO group_members (group_id, user_id, status, invited_by, created_at) VALUES (?, ?, ?, ?, ?)',
+      ['GRP-TEST1', userId, 'accepted', userId, now]
+    );
+    await db.run(
+      'INSERT INTO group_members (group_id, user_id, status, invited_by, created_at) VALUES (?, ?, ?, ?, ?)',
+      ['GRP-TEST1', 'bob01', 'pending', userId, now]
+    );
+
+    // Charlie is NOT invited -> sees neither group nor invite
+    const charlieGroups = await db.all(
+      `SELECT g.id, g.name FROM groups g
+       JOIN group_members gm ON gm.group_id = g.id
+       WHERE gm.user_id = ? AND gm.status = 'accepted'`,
+      ['charlie01']
+    );
+    assert.equal(charlieGroups.length, 0);
+
+    // Bob has 1 pending invite and 0 accepted groups until accepting
+    const bobInvites = await db.all(
+      `SELECT gm.group_id FROM group_members gm
+       JOIN groups g ON g.id = gm.group_id
+       WHERE gm.user_id = ? AND gm.status = 'pending'`,
+      ['bob01']
+    );
+    assert.equal(bobInvites.length, 1);
+
+    await db.run(
+      'UPDATE group_members SET status = ? WHERE group_id = ? AND user_id = ?',
+      ['accepted', 'GRP-TEST1', 'bob01']
+    );
+    const bobAccepted = await db.all(
+      `SELECT g.id, g.name FROM groups g
+       JOIN group_members gm ON gm.group_id = g.id
+       WHERE gm.user_id = ? AND gm.status = 'accepted'`,
+      ['bob01']
+    );
+    assert.equal(bobAccepted.length, 1);
+    assert.equal(bobAccepted[0].name, 'Weekend');
   });
 });

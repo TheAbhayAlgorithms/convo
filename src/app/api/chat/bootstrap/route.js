@@ -29,12 +29,46 @@ export async function GET(request) {
       online: u.user_id === currentUser.user_id ? true : isRecentlyOnline(u.last_seen_at),
     }));
 
+    const groupRows = await db.all(
+      `SELECT g.id, g.name, g.created_at,
+        (SELECT COUNT(*) FROM group_members m2 WHERE m2.group_id = g.id AND m2.status = 'accepted') AS member_count
+       FROM groups g
+       JOIN group_members gm ON gm.group_id = g.id
+       WHERE gm.user_id = ? AND gm.status = 'accepted'
+       ORDER BY g.created_at DESC`,
+      [currentUser.user_id]
+    );
+
+    const groups = groupRows.map((g) => ({
+      id: g.id,
+      name: g.name,
+      memberCount: Number(g.member_count || 1),
+    }));
+
+    const inviteRows = await db.all(
+      `SELECT gm.group_id, g.name AS group_name, u.display_name AS invited_by_name, gm.created_at
+       FROM group_members gm
+       JOIN groups g ON g.id = gm.group_id
+       LEFT JOIN users u ON u.user_id = gm.invited_by
+       WHERE gm.user_id = ? AND gm.status = 'pending'
+       ORDER BY gm.created_at DESC`,
+      [currentUser.user_id]
+    );
+
+    const groupInvites = inviteRows.map((inv) => ({
+      groupId: inv.group_id,
+      groupName: inv.group_name,
+      invitedByName: inv.invited_by_name || 'Someone',
+    }));
+
     return NextResponse.json({
       user: {
         userId: currentUser.user_id,
         displayName: currentUser.display_name,
       },
       users,
+      groups,
+      groupInvites,
     });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });

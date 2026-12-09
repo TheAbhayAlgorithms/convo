@@ -23,8 +23,8 @@ function toPostgresSql(rawSql) {
   let idx = 0;
   let sql = rawSql.replace(/\?/g, () => `$${++idx}`);
   sql = sql
-    .replace(/\b(m\.sender_id|m\.recipient_id|u\.user_id|user_id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
-    .replace(/\b(m\.channel_id|channels\.id|(?<!\.)id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)');
+    .replace(/\b(m\.sender_id|m\.recipient_id|u\.user_id|gm\.user_id|user_id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
+    .replace(/\b(m\.channel_id|m\.group_id|gm\.group_id|g\.id|channels\.id|(?<!\.)id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)');
   return sql;
 }
 
@@ -71,16 +71,36 @@ function createPostgresAdapter(connectionString) {
             created_at TEXT NOT NULL
           );
 
+          CREATE TABLE IF NOT EXISTS groups (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_by TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS group_members (
+            group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
+            invited_by TEXT,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (group_id, user_id)
+          );
+
           CREATE TABLE IF NOT EXISTS messages (
             id SERIAL PRIMARY KEY,
             sender_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
             channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
+            group_id TEXT REFERENCES groups(id) ON DELETE CASCADE,
             recipient_id TEXT REFERENCES users(user_id) ON DELETE CASCADE,
             content TEXT NOT NULL,
             created_at TEXT NOT NULL
           );
 
+          ALTER TABLE messages ADD COLUMN IF NOT EXISTS group_id TEXT REFERENCES groups(id) ON DELETE CASCADE;
+
           CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, id);
+          CREATE INDEX IF NOT EXISTS idx_messages_group ON messages(group_id, id);
           CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(sender_id, recipient_id, id);
           CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
         `);
@@ -188,19 +208,41 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS groups (
+      id TEXT PRIMARY KEY COLLATE NOCASE,
+      name TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS group_members (
+      group_id TEXT NOT NULL COLLATE NOCASE,
+      user_id TEXT NOT NULL COLLATE NOCASE,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
+      invited_by TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (group_id, user_id),
+      FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       sender_id TEXT NOT NULL,
       channel_id TEXT,
+      group_id TEXT,
       recipient_id TEXT,
       content TEXT NOT NULL,
       created_at TEXT NOT NULL,
       FOREIGN KEY (sender_id) REFERENCES users(user_id) ON DELETE CASCADE,
       FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE,
+      FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
       FOREIGN KEY (recipient_id) REFERENCES users(user_id) ON DELETE CASCADE
     );
 
     CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, id);
+    CREATE INDEX IF NOT EXISTS idx_messages_group ON messages(group_id, id);
     CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(sender_id, recipient_id, id);
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   `);
@@ -208,6 +250,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   if (!userCols.some((c) => c.name === 'pin_code')) {
     db.exec('ALTER TABLE users ADD COLUMN pin_code TEXT;');
+  }
+
+  const msgCols = db.prepare('PRAGMA table_info(messages)').all();
+  if (!msgCols.some((c) => c.name === 'group_id')) {
+    db.exec('ALTER TABLE messages ADD COLUMN group_id TEXT;');
   }
 
   return wrapSyncDatabase(db, 'sqlite');

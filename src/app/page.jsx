@@ -36,10 +36,19 @@ export default function HomePage() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [user, setUser] = useState(null);
   const [users, setUsers] = useState([]);
-  const [activePeerId, setActivePeerId] = useState(null);
+  const [groups, setGroups] = useState([]);
+  const [groupInvites, setGroupInvites] = useState([]);
+  // activeTarget: { type: 'dm' | 'group', id: string } | null
+  const [activeTarget, setActiveTarget] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [unread, setUnread] = useState({});
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Create group modal state
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [selectedMembers, setSelectedMembers] = useState([]);
+  const [groupError, setGroupError] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
 
   // Login form state
   const [userIdInput, setUserIdInput] = useState('');
@@ -60,20 +69,32 @@ export default function HomePage() {
     const data = await api('/api/chat/bootstrap');
     setUser(data.user);
     setUsers(data.users);
+    setGroups(data.groups || []);
+    setGroupInvites(data.groupInvites || []);
+
     const peers = data.users.filter((u) => u.userId !== data.user.userId);
-    setActivePeerId((prev) => {
-      if (prev && peers.some((p) => p.userId === prev)) return prev;
-      return peers.length > 0 ? peers[0].userId : null;
+    const acceptedGroups = data.groups || [];
+
+    setActiveTarget((prev) => {
+      if (prev?.type === 'group' && acceptedGroups.some((g) => g.id === prev.id)) return prev;
+      if (prev?.type === 'dm' && peers.some((p) => p.userId === prev.id)) return prev;
+      if (acceptedGroups.length > 0) return { type: 'group', id: acceptedGroups[0].id };
+      if (peers.length > 0) return { type: 'dm', id: peers[0].userId };
+      return null;
     });
     return data;
   }, []);
 
-  const loadMessages = useCallback(async (peerId) => {
-    if (!peerId) {
+  const loadMessages = useCallback(async (target) => {
+    if (!target) {
       setMessages([]);
       return;
     }
-    const data = await api(`/api/chat/messages?dmWith=${encodeURIComponent(peerId)}&limit=80`);
+    const query =
+      target.type === 'group'
+        ? `groupId=${encodeURIComponent(target.id)}`
+        : `dmWith=${encodeURIComponent(target.id)}`;
+    const data = await api(`/api/chat/messages?${query}&limit=80`);
     setMessages(data.messages);
   }, []);
 
@@ -94,21 +115,21 @@ export default function HomePage() {
   }, [loadBootstrap]);
 
   useEffect(() => {
-    if (!user || !activePeerId) {
+    if (!user || !activeTarget) {
       setMessages([]);
       return;
     }
-    loadMessages(activePeerId).catch(() => { });
-  }, [user, activePeerId, loadMessages]);
+    loadMessages(activeTarget).catch(() => {});
+  }, [user, activeTarget, loadMessages]);
 
-  // Live polling for messages & online presence
+  // Live polling for messages, groups, invites & online presence
   useEffect(() => {
     if (!user) return;
     const timer = setInterval(async () => {
       try {
         await loadBootstrap();
-        if (activePeerId) {
-          await loadMessages(activePeerId);
+        if (activeTarget) {
+          await loadMessages(activeTarget);
         }
       } catch (err) {
         if (err.status === 401) {
@@ -118,7 +139,7 @@ export default function HomePage() {
       }
     }, 2500);
     return () => clearInterval(timer);
-  }, [user, activePeerId, loadBootstrap, loadMessages]);
+  }, [user, activeTarget, loadBootstrap, loadMessages]);
 
   useEffect(() => {
     if (messages.length !== lastMsgCountRef.current) {
@@ -157,22 +178,57 @@ export default function HomePage() {
   };
 
   const handleLogout = async () => {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => { });
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
     setUsers([]);
+    setGroups([]);
+    setGroupInvites([]);
     setMessages([]);
-    setActivePeerId(null);
+    setActiveTarget(null);
     setLoginError('');
   };
 
-  const handleSelectPeer = (peerId) => {
-    setActivePeerId(peerId);
-    setUnread((prev) => {
-      const next = { ...prev };
-      delete next[peerId];
-      return next;
-    });
+  const handleSelectTarget = (type, id) => {
+    setActiveTarget({ type, id });
     setSidebarOpen(false);
+  };
+
+  const handleCreateGroup = async (e) => {
+    e.preventDefault();
+    setGroupError('');
+    setCreatingGroup(true);
+    try {
+      const { group } = await api('/api/chat/groups', {
+        method: 'POST',
+        body: JSON.stringify({ name: newGroupName.trim(), memberIds: selectedMembers }),
+      });
+      setCreateGroupOpen(false);
+      setNewGroupName('');
+      setSelectedMembers([]);
+      await loadBootstrap();
+      setActiveTarget({ type: 'group', id: group.id });
+      setSidebarOpen(false);
+    } catch (err) {
+      setGroupError(err.message);
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
+  const handleInviteResponse = async (groupId, action) => {
+    try {
+      await api(`/api/chat/groups/${encodeURIComponent(groupId)}/respond`, {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      });
+      await loadBootstrap();
+      if (action === 'accept') {
+        setActiveTarget({ type: 'group', id: groupId });
+        setSidebarOpen(false);
+      }
+    } catch {
+      // Next poll refreshes state
+    }
   };
 
   useEffect(() => {
@@ -189,13 +245,17 @@ export default function HomePage() {
   const handleSend = async (e) => {
     e.preventDefault();
     const content = draft.trim();
-    if (!content || !activePeerId) return;
+    if (!content || !activeTarget) return;
     setDraft('');
     setEmojiOpen(false);
     try {
+      const payload =
+        activeTarget.type === 'group'
+          ? { groupId: activeTarget.id, content }
+          : { recipientId: activeTarget.id, content };
       const { message } = await api('/api/chat/messages', {
         method: 'POST',
-        body: JSON.stringify({ recipientId: activePeerId, content }),
+        body: JSON.stringify(payload),
       });
       setMessages((prev) => [...prev, message]);
     } catch (err) {
@@ -287,7 +347,10 @@ export default function HomePage() {
   }
 
   const peers = users.filter((u) => u.userId !== user.userId);
-  const activePeer = peers.find((u) => u.userId === activePeerId);
+  const activePeer =
+    activeTarget?.type === 'dm' ? peers.find((u) => u.userId === activeTarget.id) : null;
+  const activeGroup =
+    activeTarget?.type === 'group' ? groups.find((g) => g.id === activeTarget.id) : null;
 
   return (
     <section className="chat-layout">
@@ -315,6 +378,71 @@ export default function HomePage() {
         </div>
 
         <div className="sidebar-scroll">
+          <button
+            type="button"
+            className="create-group-btn"
+            onClick={() => {
+              setGroupError('');
+              setCreateGroupOpen(true);
+            }}
+          >
+            + Create Group
+          </button>
+
+          <div className="nav-section-title">Groups</div>
+          <div className="nav-list" style={{ marginBottom: 14 }}>
+            {groupInvites.map((inv) => (
+              <div key={inv.groupId} className="invite-card">
+                <div>
+                  <div className="invite-title">{inv.groupName}</div>
+                  <div className="invite-sub">Invite from {inv.invitedByName}</div>
+                </div>
+                <div className="invite-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => handleInviteResponse(inv.groupId, 'accept')}
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => handleInviteResponse(inv.groupId, 'reject')}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {groups.length === 0 && groupInvites.length === 0 ? (
+              <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
+                No groups joined yet
+              </div>
+            ) : (
+              groups.map((grp) => (
+                <button
+                  key={grp.id}
+                  type="button"
+                  className={`nav-item${
+                    activeTarget?.type === 'group' && activeTarget.id === grp.id ? ' active' : ''
+                  }`}
+                  onClick={() => handleSelectTarget('group', grp.id)}
+                >
+                  <span className="nav-item-left">
+                    <span className="nav-item-label">{grp.name}</span>
+                  </span>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    {grp.memberCount}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+
           <div className="nav-section-title">Chats</div>
           <div className="nav-list">
             {peers.length === 0 ? (
@@ -326,16 +454,15 @@ export default function HomePage() {
                 <button
                   key={peer.userId}
                   type="button"
-                  className={`nav-item${activePeerId === peer.userId ? ' active' : ''}`}
-                  onClick={() => handleSelectPeer(peer.userId)}
+                  className={`nav-item${
+                    activeTarget?.type === 'dm' && activeTarget.id === peer.userId ? ' active' : ''
+                  }`}
+                  onClick={() => handleSelectTarget('dm', peer.userId)}
                 >
                   <span className="nav-item-left">
                     <span className={`status-dot${peer.online ? ' online' : ''}`} />
                     <span className="nav-item-label">{peer.displayName}</span>
                   </span>
-                  {unread[peer.userId] ? (
-                    <span className="unread-badge">{unread[peer.userId]}</span>
-                  ) : null}
                 </button>
               ))
             )}
@@ -365,12 +492,14 @@ export default function HomePage() {
             </button>
             <div>
               <div className="chat-title">
-                {activePeer ? activePeer.displayName : 'No chats yet'}
+                {activeGroup ? activeGroup.name : activePeer ? activePeer.displayName : 'No chats yet'}
               </div>
               <div className="chat-subtitle">
-                {activePeer
+                {activeGroup
+                  ? `${activeGroup.memberCount} ${activeGroup.memberCount === 1 ? 'member' : 'members'}`
+                  : activePeer
                   ? `${activePeer.userId} • ${activePeer.online ? 'Online' : 'Offline'}`
-                  : 'Wait for another user to be added'}
+                  : 'Create a group or select a user'}
               </div>
             </div>
           </div>
@@ -382,8 +511,8 @@ export default function HomePage() {
 
         <div className="chat-card">
           <div className="messages-container">
-            {!activePeerId ? (
-              <div className="empty-state">No other users available to chat with yet.</div>
+            {!activeTarget ? (
+              <div className="empty-state">No groups or users available to chat with yet.</div>
             ) : messages.length === 0 ? (
               <div className="empty-state">No messages here yet. Say hello!</div>
             ) : (
@@ -422,7 +551,7 @@ export default function HomePage() {
           <div className="typing-bar" />
 
           <form ref={composerRef} className="composer" onSubmit={handleSend}>
-            {emojiOpen && activePeerId ? (
+            {emojiOpen && activeTarget ? (
               <div className="emoji-popover" role="dialog" aria-label="Emoji picker">
                 {EMOJIS.map((em) => (
                   <button
@@ -440,7 +569,7 @@ export default function HomePage() {
             <button
               type="button"
               className="emoji-btn"
-              disabled={!activePeerId}
+              disabled={!activeTarget}
               aria-label="Insert emoji"
               onClick={() => setEmojiOpen((v) => !v)}
             >
@@ -455,9 +584,13 @@ export default function HomePage() {
             <textarea
               rows={1}
               maxLength={2000}
-              disabled={!activePeerId}
+              disabled={!activeTarget}
               placeholder={
-                activePeer ? `Message ${activePeer.displayName}` : 'Select a user to message...'
+                activeGroup
+                  ? `Message ${activeGroup.name}`
+                  : activePeer
+                  ? `Message ${activePeer.displayName}`
+                  : 'Select a chat...'
               }
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -468,12 +601,100 @@ export default function HomePage() {
                 }
               }}
             />
-            <button type="submit" className="btn btn-primary" disabled={!activePeerId}>
+            <button type="submit" className="btn btn-primary" disabled={!activeTarget}>
               Send
             </button>
           </form>
         </div>
       </main>
+
+      {createGroupOpen ? (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCreateGroupOpen(false);
+          }}
+        >
+          <form className="modal-card" onSubmit={handleCreateGroup}>
+            <div className="modal-header">
+              <h2>Create Group</h2>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setCreateGroupOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+
+            {groupError ? <div className="alert alert-error">{groupError}</div> : null}
+
+            <div className="field">
+              <label htmlFor="group-name-input">Group Name</label>
+              <input
+                id="group-name-input"
+                className="input"
+                type="text"
+                placeholder="e.g. Weekend Plans"
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                maxLength={50}
+                required
+                autoFocus
+              />
+            </div>
+
+            <div className="field">
+              <label>Invite Users</label>
+              {peers.length === 0 ? (
+                <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                  No other users available to invite yet.
+                </div>
+              ) : (
+                <div className="member-checklist">
+                  {peers.map((peer) => {
+                    const checked = selectedMembers.includes(peer.userId);
+                    return (
+                      <label key={peer.userId} className="member-check-row">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedMembers((prev) =>
+                              checked ? prev.filter((id) => id !== peer.userId) : [...prev, peer.userId]
+                            )
+                          }
+                        />
+                        <span>{peer.displayName}</span>
+                        <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>
+                          {peer.userId}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setCreateGroupOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={creatingGroup || peers.length === 0}
+              >
+                {creatingGroup ? 'Creating...' : 'Send Invites'}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </section>
   );
 }
