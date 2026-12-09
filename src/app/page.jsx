@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { EyeMorph } from '../components/EyeMorph.jsx';
 import { MessageRow } from '../components/MessageRow.jsx';
@@ -55,6 +55,28 @@ function isEmojiOnly(text) {
   const trimmed = text.trim();
   if (!trimmed) return false;
   return trimmed.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\s]/gu, '').length === 0;
+}
+
+function getDateKey(isoString) {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+function formatDateSeparator(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((startOfToday - startOfTarget) / 86400000);
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  if (date.getFullYear() === now.getFullYear()) {
+    return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  }
+  return date.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 function formatSidebarTime(isoString) {
@@ -1712,7 +1734,10 @@ export default function HomePage() {
                 <div className="skeleton skeleton-bubble" />
               </div>
             ) : messages.length === 0 ? null : (
-              messages.map((msg) => {
+              messages.map((msg, idx) => {
+                const dateKey = getDateKey(msg.createdAt);
+                const prevDateKey = idx > 0 ? getDateKey(messages[idx - 1].createdAt) : null;
+                const showDateSep = Boolean(dateKey && dateKey !== prevDateKey);
                 const isOwn =
                   String(msg.senderId || '').toLowerCase() ===
                   String(user.userId || '').toLowerCase();
@@ -1728,16 +1753,22 @@ export default function HomePage() {
                   }
                 }
                 return (
-                  <MessageRow
-                    key={msg.id}
-                    msg={msg}
-                    isOwn={isOwn}
-                    statusLabel={statusLabel}
-                    onRetry={handleRetryMessage}
-                    onDeleteFailed={handleDeleteFailedMessage}
-                    onImageLoad={scrollToBottom}
-                    onImageClick={setLightboxImage}
-                  />
+                  <Fragment key={msg.id}>
+                    {showDateSep ? (
+                      <div className="date-separator" role="separator">
+                        <span>{formatDateSeparator(msg.createdAt)}</span>
+                      </div>
+                    ) : null}
+                    <MessageRow
+                      msg={msg}
+                      isOwn={isOwn}
+                      statusLabel={statusLabel}
+                      onRetry={handleRetryMessage}
+                      onDeleteFailed={handleDeleteFailedMessage}
+                      onImageLoad={scrollToBottom}
+                      onImageClick={setLightboxImage}
+                    />
+                  </Fragment>
                 );
               })
             )}
