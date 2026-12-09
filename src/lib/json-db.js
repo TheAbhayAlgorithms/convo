@@ -148,7 +148,7 @@ export function createJsonDatabase(dbPath) {
               sql.startsWith('SELECT user_id, display_name, is_active, created_at, last_seen_at FROM users')) {
             return [...state.users].sort((a, b) => b.created_at.localeCompare(a.created_at));
           }
-          if (sql.startsWith('SELECT user_id, display_name, last_seen_at FROM users WHERE is_active = 1')) {
+          if (sql.includes('FROM users WHERE is_active = 1 ORDER BY display_name ASC')) {
             return state.users
               .filter((u) => u.is_active)
               .sort((a, b) => a.display_name.localeCompare(b.display_name));
