@@ -1,6 +1,6 @@
 # SendIt
 
-An invite-only, login-only real-time 1-on-1 chatting application. Only users explicitly added by an administrator can sign in using a unique **User ID** and **PIN / Access Code**—there is no self-registration or "Create Account" flow.
+An invite-only, login-only private chat and groups application. Only users explicitly added by an administrator can sign in using a unique **User ID** and **PIN / Access Code**—there is no self-registration or "Create Account" flow.
 
 ---
 

@@ -67,6 +67,10 @@ export default function HomePage() {
     if (typeof window === 'undefined' || !window.visualViewport) return;
     const vv = window.visualViewport;
     const update = () => {
+      if (window.innerWidth > 768) {
+        setVvStyle(null);
+        return;
+      }
       setVvStyle({
         height: `${vv.height}px`,
         top: `${vv.offsetTop}px`,

@@ -592,10 +592,15 @@ body {
   gap: 14px;
 }
 
-@media (min-width: 1121px) {
+@media (min-width: 769px) {
   .chat-layout {
-    border-left: 1px solid var(--border);
-    border-right: 1px solid var(--border);
+    top: 16px;
+    bottom: 16px;
+    height: calc(100vh - 32px);
+    height: calc(100dvh - 32px);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    box-shadow: var(--shadow-card);
   }
 }
 

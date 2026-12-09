@@ -10,7 +10,7 @@ const sourceSerif = Source_Serif_4({
 
 export const metadata = {
   title: 'SendIt — Private Workspace Chat',
-  description: 'Invite-only 1-on-1 private workspace chat',
+  description: 'Invite-only private chat and groups',
   icons: {
     icon: '/logo.png',
   },
