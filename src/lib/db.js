@@ -148,6 +148,14 @@ function createPostgresAdapter(connectionString) {
           );
           ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_id TEXT REFERENCES attachments(id) ON DELETE SET NULL;
           CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_key);
+          CREATE INDEX IF NOT EXISTS idx_messages_group_id_desc ON messages (LOWER(group_id), id DESC) WHERE group_id IS NOT NULL;
+          CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages (LOWER(group_id), created_at DESC, id DESC) WHERE group_id IS NOT NULL;
+          CREATE INDEX IF NOT EXISTS idx_messages_dm_sender_recipient ON messages (LOWER(sender_id), LOWER(recipient_id), id DESC) WHERE group_id IS NULL AND channel_id IS NULL;
+          CREATE INDEX IF NOT EXISTS idx_messages_dm_recipient_sender ON messages (LOWER(recipient_id), LOWER(sender_id), id DESC) WHERE group_id IS NULL AND channel_id IS NULL;
+          CREATE INDEX IF NOT EXISTS idx_group_members_user_status ON group_members (LOWER(user_id), status, LOWER(group_id));
+          CREATE INDEX IF NOT EXISTS idx_conversation_reads_conv ON conversation_reads (LOWER(conversation_key), LOWER(user_id));
+          CREATE INDEX IF NOT EXISTS idx_conversation_reads_user_lower ON conversation_reads (LOWER(user_id));
+          CREATE INDEX IF NOT EXISTS idx_users_active_name ON users (is_active, display_name);
         `);
       })();
     }
@@ -327,6 +335,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       FOREIGN KEY (uploader_id) REFERENCES users(user_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_key);
+    CREATE INDEX IF NOT EXISTS idx_messages_dm_rev ON messages(recipient_id, sender_id, id);
+    CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages(group_id, created_at, id);
+    CREATE INDEX IF NOT EXISTS idx_group_members_user_status ON group_members(user_id, status, group_id);
+    CREATE INDEX IF NOT EXISTS idx_conversation_reads_conv ON conversation_reads(conversation_key, user_id);
+    CREATE INDEX IF NOT EXISTS idx_users_active_name ON users(is_active, display_name);
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all();

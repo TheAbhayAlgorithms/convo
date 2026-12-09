@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../lib/db.js';
 import { createSignedAttachmentUrl, requireUserFromRequest } from '../../../../lib/auth.js';
+import {
+  broadcastRealtimeEvent,
+  getConversationScopeKey,
+  getRealtimeChannelName,
+  getUserRealtimeChannel,
+} from '../../../../lib/realtime-server.js';
 
 function mapMessageRow(r) {
   let attachment = null;
@@ -43,7 +49,8 @@ export async function GET(request) {
     const dmWith = (searchParams.get('dmWith') || '').trim();
     const groupId = (searchParams.get('groupId') || '').trim();
     const afterId = Math.max(0, Number.parseInt(searchParams.get('afterId') || '0', 10) || 0);
-    const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get('limit') || '50', 10) || 50));
+    const beforeId = Math.max(0, Number.parseInt(searchParams.get('beforeId') || '0', 10) || 0);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get('limit') || '30', 10) || 30));
 
     if (!dmWith && !groupId) {
       return NextResponse.json({ error: 'Provide dmWith or groupId' }, { status: 400 });
@@ -63,96 +70,151 @@ export async function GET(request) {
         return NextResponse.json({ error: 'You are not a member of this group' }, { status: 403 });
       }
 
-      const typingRows = await db.all(
-        'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ? AND user_id != ?',
-        [`group:${groupId}`, nowIso, currentUser.user_id]
-      );
-      typingUsers = typingRows.map((t) => ({ userId: t.user_id, displayName: t.display_name }));
+      const msgQuery =
+        afterId > 0
+          ? db.all(
+              `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                      m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+               FROM messages m
+               JOIN users u ON u.user_id = m.sender_id
+               WHERE m.group_id = ? AND m.id > ?
+               ORDER BY m.id ASC
+               LIMIT ?`,
+              [groupId, afterId, limit]
+            )
+          : beforeId > 0
+            ? db.all(
+                `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                        m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                 FROM messages m
+                 JOIN users u ON u.user_id = m.sender_id
+                 WHERE m.group_id = ? AND m.id < ?
+                 ORDER BY m.id DESC
+                 LIMIT ?`,
+                [groupId, beforeId, limit]
+              )
+            : db.all(
+                `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                        m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                 FROM messages m
+                 JOIN users u ON u.user_id = m.sender_id
+                 WHERE m.group_id = ?
+                 ORDER BY m.id DESC
+                 LIMIT ?`,
+                [groupId, limit]
+              );
 
-      const groupReadRows = await db.all(
-        `SELECT cr.user_id, u.display_name, cr.last_read_id
-         FROM conversation_reads cr
-         JOIN users u ON u.user_id = cr.user_id
-         WHERE cr.conversation_key = ? AND cr.user_id != ?`,
-        [`group:${groupId}`, currentUser.user_id]
-      );
+      const [typingRows, groupReadRows, fetchedRows] = await Promise.all([
+        db.all(
+          'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ? AND user_id != ?',
+          [`group:${groupId}`, nowIso, currentUser.user_id]
+        ),
+        db.all(
+          `SELECT cr.user_id, u.display_name, cr.last_read_id
+           FROM conversation_reads cr
+           JOIN users u ON u.user_id = cr.user_id
+           WHERE cr.conversation_key = ? AND cr.user_id != ?`,
+          [`group:${groupId}`, currentUser.user_id]
+        ),
+        msgQuery,
+      ]);
+
+      typingUsers = typingRows.map((t) => ({ userId: t.user_id, displayName: t.display_name }));
       readReceipts.groupReads = groupReadRows.map((r) => ({
         userId: r.user_id,
         displayName: r.display_name,
         lastReadId: Number(r.last_read_id || 0),
       }));
+      rows = fetchedRows;
 
       if (afterId > 0) {
-        rows = await db.all(
-          `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                  m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-           FROM messages m
-           JOIN users u ON u.user_id = m.sender_id
-           WHERE m.group_id = ? AND m.id > ?
-           ORDER BY m.id ASC
-           LIMIT ?`,
-          [groupId, afterId, limit]
-        );
-        return NextResponse.json({ messages: rows.map(mapMessageRow), typingUsers, readReceipts });
+        return NextResponse.json({
+          messages: rows.map(mapMessageRow),
+          hasMore: false,
+          typingUsers,
+          readReceipts,
+        });
       }
-
-      rows = await db.all(
-        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-         FROM messages m
-         JOIN users u ON u.user_id = m.sender_id
-         WHERE m.group_id = ?
-         ORDER BY m.id DESC
-         LIMIT ?`,
-        [groupId, limit]
-      );
+      return NextResponse.json({
+        messages: rows.reverse().map(mapMessageRow),
+        hasMore: rows.length === limit,
+        typingUsers,
+        readReceipts,
+      });
     } else {
       const peer = await db.get('SELECT user_id FROM users WHERE user_id = ?', [dmWith]);
       if (!peer) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
       }
 
-      const typingRows = await db.all(
-        'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ? AND user_id != ?',
-        [`dm:${currentUser.user_id}:from:${peer.user_id}`, nowIso, currentUser.user_id]
-      );
-      typingUsers = typingRows.map((t) => ({ userId: t.user_id, displayName: t.display_name }));
+      const msgQuery =
+        afterId > 0
+          ? db.all(
+              `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                      m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+               FROM messages m
+               JOIN users u ON u.user_id = m.sender_id
+               WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id > ?
+                 AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
+               ORDER BY m.id ASC
+               LIMIT ?`,
+              [afterId, currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, limit]
+            )
+          : beforeId > 0
+            ? db.all(
+                `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                        m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                 FROM messages m
+                 JOIN users u ON u.user_id = m.sender_id
+                 WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id < ?
+                   AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
+                 ORDER BY m.id DESC
+                 LIMIT ?`,
+                [beforeId, currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, limit]
+              )
+            : db.all(
+                `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                        m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                 FROM messages m
+                 JOIN users u ON u.user_id = m.sender_id
+                 WHERE m.channel_id IS NULL AND m.group_id IS NULL
+                   AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
+                 ORDER BY m.id DESC
+                 LIMIT ?`,
+                [currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, limit]
+              );
 
-      const peerRead = await db.get(
-        'SELECT last_read_id FROM conversation_reads WHERE user_id = ? AND conversation_key = ?',
-        [peer.user_id, `dm:${currentUser.user_id}`]
-      );
+      const [typingRows, peerRead, fetchedRows] = await Promise.all([
+        db.all(
+          'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ? AND user_id != ?',
+          [`dm:${currentUser.user_id}:from:${peer.user_id}`, nowIso, currentUser.user_id]
+        ),
+        db.get(
+          'SELECT last_read_id FROM conversation_reads WHERE user_id = ? AND conversation_key = ?',
+          [peer.user_id, `dm:${currentUser.user_id}`]
+        ),
+        msgQuery,
+      ]);
+
+      typingUsers = typingRows.map((t) => ({ userId: t.user_id, displayName: t.display_name }));
       readReceipts.peerLastReadId = Number(peerRead?.last_read_id || 0);
+      rows = fetchedRows;
 
       if (afterId > 0) {
-        rows = await db.all(
-          `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                  m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-           FROM messages m
-           JOIN users u ON u.user_id = m.sender_id
-           WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id > ?
-             AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
-           ORDER BY m.id ASC
-           LIMIT ?`,
-          [afterId, currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, limit]
-        );
-        return NextResponse.json({ messages: rows.map(mapMessageRow), typingUsers, readReceipts });
+        return NextResponse.json({
+          messages: rows.map(mapMessageRow),
+          hasMore: false,
+          typingUsers,
+          readReceipts,
+        });
       }
-
-      rows = await db.all(
-        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-         FROM messages m
-         JOIN users u ON u.user_id = m.sender_id
-         WHERE m.channel_id IS NULL AND m.group_id IS NULL
-           AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
-         ORDER BY m.id DESC
-         LIMIT ?`,
-        [currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, limit]
-      );
+      return NextResponse.json({
+        messages: rows.reverse().map(mapMessageRow),
+        hasMore: rows.length === limit,
+        typingUsers,
+        readReceipts,
+      });
     }
-
-    return NextResponse.json({ messages: rows.reverse().map(mapMessageRow), typingUsers, readReceipts });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });
   }
@@ -206,28 +268,43 @@ export async function POST(request) {
         return NextResponse.json({ error: 'You are not a member of this group' }, { status: 403 });
       }
 
-      const result = await db.run(
-        'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)',
-        [currentUser.user_id, groupId, content, attachmentId || null, attName, attType, createdAt]
-      );
+      const [result, acceptedMembers] = await Promise.all([
+        db.run(
+          'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)',
+          [currentUser.user_id, groupId, content, attachmentId || null, attName, attType, createdAt]
+        ),
+        db.all(
+          "SELECT user_id FROM group_members WHERE group_id = ? AND status = 'accepted'",
+          [groupId]
+        ),
+      ]);
 
-      return NextResponse.json(
-        {
-          message: mapMessageRow({
-            id: Number(result.lastInsertRowid),
-            sender_id: currentUser.user_id,
-            sender_name: currentUser.display_name,
-            group_id: groupId,
-            recipient_id: null,
-            content,
-            attachment_id: attachmentId || null,
-            attachment_name: attName,
-            attachment_type: attType,
-            created_at: createdAt,
-          }),
-        },
-        { status: 201 }
-      );
+      const msgPayload = mapMessageRow({
+        id: Number(result.lastInsertRowid),
+        sender_id: currentUser.user_id,
+        sender_name: currentUser.display_name,
+        group_id: groupId,
+        recipient_id: null,
+        content,
+        attachment_id: attachmentId || null,
+        attachment_name: attName,
+        attachment_type: attType,
+        created_at: createdAt,
+      });
+
+      const convChannel = getRealtimeChannelName(getConversationScopeKey('group', groupId));
+      await Promise.allSettled([
+        broadcastRealtimeEvent(convChannel, 'message', { message: msgPayload }),
+        ...acceptedMembers.map((m) =>
+          broadcastRealtimeEvent(getUserRealtimeChannel(m.user_id), 'sidebar_message', {
+            targetType: 'group',
+            targetId: groupId,
+            message: msgPayload,
+          })
+        ),
+      ]);
+
+      return NextResponse.json({ message: msgPayload }, { status: 201 });
     }
 
     const peer = await db.get('SELECT user_id, is_active FROM users WHERE user_id = ?', [recipientId]);
@@ -240,23 +317,37 @@ export async function POST(request) {
       [currentUser.user_id, peer.user_id, content, attachmentId || null, attName, attType, createdAt]
     );
 
-    return NextResponse.json(
-      {
-        message: mapMessageRow({
-          id: Number(result.lastInsertRowid),
-          sender_id: currentUser.user_id,
-          sender_name: currentUser.display_name,
-          group_id: null,
-          recipient_id: peer.user_id,
-          content,
-          attachment_id: attachmentId || null,
-          attachment_name: attName,
-          attachment_type: attType,
-          created_at: createdAt,
-        }),
-      },
-      { status: 201 }
+    const msgPayload = mapMessageRow({
+      id: Number(result.lastInsertRowid),
+      sender_id: currentUser.user_id,
+      sender_name: currentUser.display_name,
+      group_id: null,
+      recipient_id: peer.user_id,
+      content,
+      attachment_id: attachmentId || null,
+      attachment_name: attName,
+      attachment_type: attType,
+      created_at: createdAt,
+    });
+
+    const convChannel = getRealtimeChannelName(
+      getConversationScopeKey('dm', currentUser.user_id, peer.user_id)
     );
+    await Promise.allSettled([
+      broadcastRealtimeEvent(convChannel, 'message', { message: msgPayload }),
+      broadcastRealtimeEvent(getUserRealtimeChannel(peer.user_id), 'sidebar_message', {
+        targetType: 'dm',
+        targetId: currentUser.user_id,
+        message: msgPayload,
+      }),
+      broadcastRealtimeEvent(getUserRealtimeChannel(currentUser.user_id), 'sidebar_message', {
+        targetType: 'dm',
+        targetId: peer.user_id,
+        message: msgPayload,
+      }),
+    ]);
+
+    return NextResponse.json({ message: msgPayload }, { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });
   }

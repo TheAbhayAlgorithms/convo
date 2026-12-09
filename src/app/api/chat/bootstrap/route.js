@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../lib/db.js';
 import { requireUserFromRequest } from '../../../../lib/auth.js';
+import {
+  getConversationScopeKey,
+  getRealtimeChannelName,
+  getUserRealtimeChannel,
+  isSupabaseRealtimeEnabled,
+} from '../../../../lib/realtime-server.js';
 
 function isRecentlyOnline(lastSeenAt) {
   if (!lastSeenAt) return false;
@@ -28,25 +34,58 @@ export async function GET(request) {
     }
 
     const now = new Date().toISOString();
-    await db.run('UPDATE users SET last_seen_at = ? WHERE user_id = ?', [now, currentUser.user_id]);
 
-    const readRows = await db.all(
-      'SELECT conversation_key, last_read_id FROM conversation_reads WHERE user_id = ?',
-      [currentUser.user_id]
-    );
+    const [, readRows, dmMessages, userRows, groupRows, groupMessages, inviteRows] = await Promise.all([
+      db.run('UPDATE users SET last_seen_at = ? WHERE user_id = ?', [now, currentUser.user_id]),
+      db.all(
+        'SELECT conversation_key, last_read_id FROM conversation_reads WHERE user_id = ?',
+        [currentUser.user_id]
+      ),
+      db.all(
+        `SELECT id, sender_id, recipient_id, content, attachment_name, attachment_type, created_at
+         FROM messages
+         WHERE group_id IS NULL AND channel_id IS NULL AND (sender_id = ? OR recipient_id = ?)
+         ORDER BY id DESC
+         LIMIT 200`,
+        [currentUser.user_id, currentUser.user_id]
+      ),
+      db.all(
+        'SELECT user_id, display_name, last_seen_at FROM users WHERE is_active = 1 ORDER BY display_name ASC'
+      ),
+      db.all(
+        `SELECT g.id, g.name, g.created_at,
+          (SELECT COUNT(*) FROM group_members m2 WHERE m2.group_id = g.id AND m2.status = 'accepted') AS member_count
+         FROM groups g
+         JOIN group_members gm ON gm.group_id = g.id
+         WHERE gm.user_id = ? AND gm.status = 'accepted'
+         ORDER BY g.created_at DESC`,
+        [currentUser.user_id]
+      ),
+      db.all(
+        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.content, m.attachment_name, m.attachment_type, m.created_at
+         FROM messages m
+         JOIN group_members gm ON gm.group_id = m.group_id
+         JOIN users u ON u.user_id = m.sender_id
+         WHERE gm.user_id = ? AND gm.status = 'accepted'
+         ORDER BY m.id DESC
+         LIMIT 200`,
+        [currentUser.user_id]
+      ),
+      db.all(
+        `SELECT gm.group_id, g.name AS group_name, u.display_name AS invited_by_name, gm.created_at
+         FROM group_members gm
+         JOIN groups g ON g.id = gm.group_id
+         LEFT JOIN users u ON u.user_id = gm.invited_by
+         WHERE gm.user_id = ? AND gm.status = 'pending'
+         ORDER BY gm.created_at DESC`,
+        [currentUser.user_id]
+      ),
+    ]);
+
     const readMap = new Map();
     for (const r of readRows) {
       readMap.set(r.conversation_key.toLowerCase(), Number(r.last_read_id || 0));
     }
-
-    const dmMessages = await db.all(
-      `SELECT id, sender_id, recipient_id, content, attachment_name, attachment_type, created_at
-       FROM messages
-       WHERE group_id IS NULL AND channel_id IS NULL AND (sender_id = ? OR recipient_id = ?)
-       ORDER BY id DESC
-       LIMIT 200`,
-      [currentUser.user_id, currentUser.user_id]
-    );
 
     const dmLastMap = new Map();
     const dmUnreadMap = new Map();
@@ -68,10 +107,6 @@ export async function GET(request) {
       }
     }
 
-    const userRows = await db.all(
-      'SELECT user_id, display_name, last_seen_at FROM users WHERE is_active = 1 ORDER BY display_name ASC'
-    );
-
     const users = userRows
       .map((u) => {
         const key = u.user_id.toLowerCase();
@@ -82,6 +117,11 @@ export async function GET(request) {
           online: u.user_id === currentUser.user_id ? true : isRecentlyOnline(u.last_seen_at),
           lastMessage: dmLastMap.get(key) || null,
           unreadCount: dmUnreadMap.get(key) || 0,
+          lastReadId: readMap.get(`dm:${key}`) || 0,
+          realtimeChannel:
+            key === myIdLower
+              ? null
+              : getRealtimeChannelName(getConversationScopeKey('dm', currentUser.user_id, u.user_id)),
         };
       })
       .sort((a, b) => {
@@ -90,27 +130,6 @@ export async function GET(request) {
         if (ta !== tb) return tb.localeCompare(ta);
         return a.displayName.localeCompare(b.displayName);
       });
-
-    const groupRows = await db.all(
-      `SELECT g.id, g.name, g.created_at,
-        (SELECT COUNT(*) FROM group_members m2 WHERE m2.group_id = g.id AND m2.status = 'accepted') AS member_count
-       FROM groups g
-       JOIN group_members gm ON gm.group_id = g.id
-       WHERE gm.user_id = ? AND gm.status = 'accepted'
-       ORDER BY g.created_at DESC`,
-      [currentUser.user_id]
-    );
-
-    const groupMessages = await db.all(
-      `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.content, m.attachment_name, m.attachment_type, m.created_at
-       FROM messages m
-       JOIN group_members gm ON gm.group_id = m.group_id
-       JOIN users u ON u.user_id = m.sender_id
-       WHERE gm.user_id = ? AND gm.status = 'accepted'
-       ORDER BY m.id DESC
-       LIMIT 200`,
-      [currentUser.user_id]
-    );
 
     const grpLastMap = new Map();
     const grpUnreadMap = new Map();
@@ -130,14 +149,16 @@ export async function GET(request) {
 
     const groups = groupRows
       .map((g) => {
-        const key = g.id.toLowerCase();
+        const gKey = g.id.toLowerCase();
         return {
           id: g.id,
           name: g.name,
           memberCount: Number(g.member_count || 1),
-          lastMessage: grpLastMap.get(key) || null,
-          unreadCount: grpUnreadMap.get(key) || 0,
+          lastMessage: grpLastMap.get(gKey) || null,
+          unreadCount: grpUnreadMap.get(gKey) || 0,
+          lastReadId: readMap.get(`group:${gKey}`) || 0,
           createdAt: g.created_at,
+          realtimeChannel: getRealtimeChannelName(getConversationScopeKey('group', g.id)),
         };
       })
       .sort((a, b) => {
@@ -145,16 +166,6 @@ export async function GET(request) {
         const tb = b.lastMessage?.createdAt || b.createdAt || '';
         return tb.localeCompare(ta);
       });
-
-    const inviteRows = await db.all(
-      `SELECT gm.group_id, g.name AS group_name, u.display_name AS invited_by_name, gm.created_at
-       FROM group_members gm
-       JOIN groups g ON g.id = gm.group_id
-       LEFT JOIN users u ON u.user_id = gm.invited_by
-       WHERE gm.user_id = ? AND gm.status = 'pending'
-       ORDER BY gm.created_at DESC`,
-      [currentUser.user_id]
-    );
 
     const groupInvites = inviteRows.map((inv) => ({
       groupId: inv.group_id,
@@ -166,6 +177,10 @@ export async function GET(request) {
       user: {
         userId: currentUser.user_id,
         displayName: currentUser.display_name,
+      },
+      realtime: {
+        enabled: isSupabaseRealtimeEnabled(),
+        userChannel: getUserRealtimeChannel(currentUser.user_id),
       },
       users,
       groups,
