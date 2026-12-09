@@ -304,6 +304,22 @@ export default function HomePage() {
     setUsers(data.users);
     setGroups(data.groups || []);
     setGroupInvites(data.groupInvites || []);
+    if (data.realtime) {
+      setRealtimeInfo(data.realtime);
+    }
+
+    try {
+      localStorage.setItem(
+        SIDEBAR_CACHE_KEY,
+        JSON.stringify({
+          user: data.user,
+          users: data.users,
+          groups: data.groups || [],
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
 
     const peers = data.users.filter((u) => u.userId !== data.user.userId);
     const acceptedGroups = data.groups || [];
@@ -369,79 +385,116 @@ export default function HomePage() {
       return null;
     });
     return data;
-  }, []);
+  }, [fireNotification]);
 
-  const loadMessages = useCallback(async (target, incremental = false) => {
+  const loadMessages = useCallback(async (target, mode = 'initial') => {
     if (!target) {
       setMessages([]);
+      setHasMoreMessages(false);
       lastSyncedIdRef.current = 0;
       return;
     }
 
+    const isIncremental = mode === 'incremental' || mode === true;
+    const isOlder = mode === 'older';
     const baseQuery =
       target.type === 'group'
         ? `groupId=${encodeURIComponent(target.id)}`
         : `dmWith=${encodeURIComponent(target.id)}`;
 
-    const afterId = incremental ? lastSyncedIdRef.current : 0;
-    const url =
-      afterId > 0
-        ? `/api/chat/messages?${baseQuery}&afterId=${afterId}&limit=80`
-        : `/api/chat/messages?${baseQuery}&limit=80`;
-
-    const data = await api(url);
-
-    // Ignore stale response if user switched chats while request was in flight
-    if (
-      activeTargetRef.current?.type !== target.type ||
-      activeTargetRef.current?.id !== target.id
-    ) {
-      return;
+    let url = `/api/chat/messages?${baseQuery}&limit=30`;
+    if (isIncremental && lastSyncedIdRef.current > 0) {
+      url = `/api/chat/messages?${baseQuery}&afterId=${lastSyncedIdRef.current}&limit=50`;
+    } else if (isOlder) {
+      const oldestNumeric = messages.find((m) => typeof m.id === 'number')?.id;
+      if (!oldestNumeric) return;
+      setLoadingOlder(true);
+      url = `/api/chat/messages?${baseQuery}&beforeId=${oldestNumeric}&limit=30`;
+    } else if (!isIncremental) {
+      setLoadingMessages(true);
     }
 
-    const incoming = data.messages || [];
-    setTypingUsers(data.typingUsers || []);
-    if (data.readReceipts) {
-      setReadReceipts(data.readReceipts);
-    }
+    const container = messagesContainerRef.current;
+    const prevScrollHeight = container ? container.scrollHeight : 0;
+    const prevScrollTop = container ? container.scrollTop : 0;
 
-    if (afterId > 0) {
-      if (incoming.length === 0) return;
-      const maxId = incoming[incoming.length - 1].id;
-      if (maxId > lastSyncedIdRef.current) lastSyncedIdRef.current = maxId;
+    try {
+      const data = await api(url);
 
-      setMessages((prev) => {
-        const seen = new Set(prev.filter((m) => typeof m.id === 'number').map((m) => m.id));
-        const fresh = incoming.filter((m) => !seen.has(m.id));
-        if (fresh.length === 0) return prev;
-        return [...prev, ...fresh];
-      });
-      if (user?.userId && document.visibilityState === 'visible') {
-        markTargetRead(user.userId, target, maxId);
-      } else if (user?.userId && document.visibilityState !== 'visible') {
-        const myIdLower = user.userId.toLowerCase();
-        for (const m of incoming) {
-          if (String(m.senderId).toLowerCase() !== myIdLower) {
-            fireNotification(
-              m.id,
-              m.senderName || m.senderId,
-              m.content || (m.attachment?.mimeType?.startsWith('image/') ? 'Photo' : m.attachment?.name || 'File'),
-              target
-            );
+      if (
+        activeTargetRef.current?.type !== target.type ||
+        activeTargetRef.current?.id !== target.id
+      ) {
+        return;
+      }
+
+      const incoming = data.messages || [];
+      if (!realtimeInfo.enabled) {
+        setTypingUsers(data.typingUsers || []);
+      }
+      if (data.readReceipts) {
+        setReadReceipts(data.readReceipts);
+      }
+
+      if (isOlder) {
+        setHasMoreMessages(Boolean(data.hasMore));
+        if (incoming.length > 0) {
+          setMessages((prev) => mergeAndSortMessages(prev, incoming));
+          requestAnimationFrame(() => {
+            const el = messagesContainerRef.current;
+            if (el) {
+              el.scrollTop = el.scrollHeight - prevScrollHeight + prevScrollTop;
+            }
+          });
+        }
+        return;
+      }
+
+      if (isIncremental && lastSyncedIdRef.current > 0) {
+        if (incoming.length === 0) return;
+        const maxId = incoming[incoming.length - 1].id;
+        if (maxId > lastSyncedIdRef.current) lastSyncedIdRef.current = maxId;
+
+        setMessages((prev) => mergeAndSortMessages(prev, incoming));
+
+        if (user?.userId && document.visibilityState === 'visible') {
+          markTargetRead(user.userId, target, maxId);
+        } else if (user?.userId && document.visibilityState !== 'visible') {
+          const myIdLower = user.userId.toLowerCase();
+          for (const m of incoming) {
+            if (String(m.senderId).toLowerCase() !== myIdLower) {
+              fireNotification(
+                m.id,
+                m.senderName || m.senderId,
+                m.content || (m.attachment?.mimeType?.startsWith('image/') ? 'Photo' : m.attachment?.name || 'File'),
+                target
+              );
+            }
           }
         }
+
+        if (isNearBottomRef.current) {
+          scrollToBottom();
+        } else {
+          const myIdLower = (user?.userId || '').toLowerCase();
+          const newCount = incoming.filter((m) => String(m.senderId).toLowerCase() !== myIdLower).length;
+          if (newCount > 0) setNewMsgCount((c) => c + newCount);
+        }
+      } else {
+        const maxId = incoming.length > 0 ? incoming[incoming.length - 1].id : 0;
+        lastSyncedIdRef.current = maxId;
+        setHasMoreMessages(Boolean(data.hasMore));
+        setMessages(mergeAndSortMessages([], incoming));
+        if (user?.userId && maxId > 0 && document.visibilityState === 'visible') {
+          markTargetRead(user.userId, target, maxId);
+        }
+        scrollToBottom();
       }
-      scrollToBottom();
-    } else {
-      const maxId = incoming.length > 0 ? incoming[incoming.length - 1].id : 0;
-      lastSyncedIdRef.current = maxId;
-      setMessages(incoming);
-      if (user?.userId && maxId > 0 && document.visibilityState === 'visible') {
-        markTargetRead(user.userId, target, maxId);
-      }
-      scrollToBottom();
+    } finally {
+      setLoadingMessages(false);
+      setLoadingOlder(false);
     }
-  }, [scrollToBottom, markTargetRead, fireNotification, user?.userId]);
+  }, [scrollToBottom, markTargetRead, fireNotification, user?.userId, messages, realtimeInfo.enabled]);
 
   useEffect(() => {
     let active = true;
