@@ -43,9 +43,11 @@ function mapMessageRow(r) {
     senderName: r.sender_name,
     groupId: r.group_id || null,
     recipientId: r.recipient_id || null,
-    content: r.content,
-    attachment,
+    content: r.deleted_at ? '' : r.content,
+    attachment: r.deleted_at ? null : attachment,
     replyTo,
+    editedAt: r.edited_at || null,
+    deletedAt: r.deleted_at || null,
     createdAt: r.created_at,
   };
 }
@@ -55,7 +57,7 @@ const MSG_SELECT_COLS = `
   m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data,
   m.reply_to_id, r.sender_id AS reply_sender_id, ru.display_name AS reply_sender_name,
   r.content AS reply_content, r.attachment_name AS reply_attachment_name, r.attachment_type AS reply_attachment_type,
-  m.created_at
+  m.edited_at, m.deleted_at, m.created_at
 `;
 const MSG_FROM_JOINS = `
   FROM messages m

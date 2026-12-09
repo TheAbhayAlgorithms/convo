@@ -18,9 +18,9 @@ function toPreview(m) {
     id: Number(m.id),
     senderId: m.sender_id,
     senderName: m.sender_name || m.sender_id,
-    content: m.content || '',
-    attachmentName: m.attachment_name || null,
-    attachmentType: m.attachment_type || null,
+    content: m.deleted_at ? 'This message was deleted' : m.content || '',
+    attachmentName: m.deleted_at ? null : m.attachment_name || null,
+    attachmentType: m.deleted_at ? null : m.attachment_type || null,
     createdAt: m.created_at,
   };
 }
@@ -42,7 +42,7 @@ export async function GET(request) {
         [currentUser.user_id]
       ),
       db.all(
-        `SELECT id, sender_id, recipient_id, content, attachment_name, attachment_type, created_at
+        `SELECT id, sender_id, recipient_id, content, attachment_name, attachment_type, deleted_at, created_at
          FROM messages
          WHERE group_id IS NULL AND channel_id IS NULL AND (sender_id = ? OR recipient_id = ?)
          ORDER BY id DESC
@@ -63,7 +63,7 @@ export async function GET(request) {
         [currentUser.user_id]
       ),
       db.all(
-        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.content, m.attachment_name, m.attachment_type, m.created_at
+        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.content, m.attachment_name, m.attachment_type, m.deleted_at, m.created_at
          FROM messages m
          JOIN group_members gm ON gm.group_id = m.group_id
          JOIN users u ON u.user_id = m.sender_id
