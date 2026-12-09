@@ -2,6 +2,7 @@
 
 import { memo, useRef, useState } from 'react';
 import { Avatar } from './Avatar.jsx';
+import { formatFileSize } from '../lib/config.js';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -16,8 +17,10 @@ export const MessageRow = memo(function MessageRow({
   isOwn,
   currentUserId = '',
   grouped = false,
+  showStatus = true,
   highlighted = false,
   statusLabel,
+  readersList = [],
   onRetry,
   onDeleteFailed,
   onImageLoad,
@@ -32,14 +35,9 @@ export const MessageRow = memo(function MessageRow({
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState('');
   const [reactOpen, setReactOpen] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [readersOpen, setReadersOpen] = useState(false);
   const touchStartRef = useRef(null);
-
-  const initials = (msg.senderName || msg.senderId || '?')
-    .split(/\s+/)
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
 
   const timeStr = new Date(msg.createdAt).toLocaleTimeString([], {
     hour: '2-digit',
@@ -92,6 +90,11 @@ export const MessageRow = memo(function MessageRow({
         : msg.replyTo.attachmentName || 'File')
     : '';
 
+  const showOwnStatus =
+    isOwn &&
+    !isDeleted &&
+    (msg.status === 'sending' || msg.status === 'failed' || showStatus);
+
   return (
     <div
       data-msg-id={msg.id}
@@ -137,33 +140,55 @@ export const MessageRow = memo(function MessageRow({
                 ) : null}
                 {msg.attachment ? (
                   msg.attachment.mimeType?.startsWith('image/') ? (
-                    <img
-                      src={msg.attachment.dataUrl}
-                      alt={msg.attachment.name}
-                      className="msg-image"
-                      onLoad={onImageLoad}
-                      onClick={() => onImageClick?.({ url: msg.attachment.dataUrl, name: msg.attachment.name })}
-                    />
+                    <div className={`msg-image-box${imgLoaded ? ' loaded' : ''}`}>
+                      {!imgLoaded ? <div className="msg-image-placeholder" aria-hidden="true" /> : null}
+                      <img
+                        src={msg.attachment.dataUrl}
+                        alt={msg.attachment.name}
+                        className="msg-image"
+                        onLoad={() => {
+                          setImgLoaded(true);
+                          onImageLoad?.();
+                        }}
+                        onClick={() =>
+                          onImageClick?.({ url: msg.attachment.dataUrl, name: msg.attachment.name })
+                        }
+                      />
+                    </div>
                   ) : (
                     <a
                       href={msg.attachment.dataUrl}
                       download={msg.attachment.name}
                       className="msg-file-card"
                     >
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
-                        <path d="M14 2v6h6" />
-                      </svg>
-                      <span className="msg-file-name">{msg.attachment.name}</span>
+                      <span className="msg-file-icon" aria-hidden="true">
+                        <svg
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+                          <path d="M14 2v6h6" />
+                        </svg>
+                      </span>
+                      <span className="msg-file-meta">
+                        <span className="msg-file-name">{msg.attachment.name}</span>
+                        {msg.attachment.sizeBytes ? (
+                          <span className="msg-file-size">{formatFileSize(msg.attachment.sizeBytes)}</span>
+                        ) : null}
+                      </span>
+                      <span className="msg-file-dl" aria-label="Download file">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                          <polyline points="7 10 12 15 17 10" />
+                          <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                      </span>
                     </a>
                   )
                 ) : null}
@@ -321,7 +346,7 @@ export const MessageRow = memo(function MessageRow({
             })}
           </div>
         ) : null}
-        {isOwn && !isDeleted ? (
+        {showOwnStatus ? (
           <div className={`msg-status${msg.status === 'failed' ? ' failed' : ''}`}>
             {msg.status === 'sending' ? (
               'Sending...'
@@ -339,6 +364,22 @@ export const MessageRow = memo(function MessageRow({
                   Delete
                 </button>
               </>
+            ) : readersList.length > 1 ? (
+              <span className="readers-wrap">
+                <button
+                  type="button"
+                  className="readers-trigger"
+                  title={`Read by ${readersList.join(', ')}`}
+                  onClick={() => setReadersOpen((v) => !v)}
+                >
+                  Read by {readersList.length}
+                </button>
+                {readersOpen ? (
+                  <span className="readers-popover" role="tooltip">
+                    Read by {readersList.join(', ')}
+                  </span>
+                ) : null}
+              </span>
             ) : (
               statusLabel || 'Sent'
             )}

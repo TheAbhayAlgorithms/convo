@@ -9,8 +9,8 @@ const sourceSerif = Source_Serif_4({
 });
 
 export const metadata = {
-  title: 'SendIt — Private 1-on-1 Chat & Groups',
-  description: 'Invite-only private 1-on-1 chat and groups',
+  title: 'SendIt — Private chat and groups',
+  description: 'Invite-only private chat and groups',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: '/logo.png',
