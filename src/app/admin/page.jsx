@@ -150,12 +150,8 @@ export default function AdminPage() {
         </div>
 
         <div className="auth-card">
-          <div className="brand">
-            <div className="brand-icon">A</div>
-            <div>
-              <h1>SendIt Admin</h1>
-              <div className="brand-sub">Administrator Access</div>
-            </div>
+          <div className="brand" style={{ justifyContent: 'center', marginBottom: 12 }}>
+            <h1 style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>SENDIT ADMIN</h1>
           </div>
           <p className="auth-subtitle">
             Enter the administrator key to manage users, User IDs, and PINs.
@@ -208,9 +204,10 @@ export default function AdminPage() {
     <section className="admin-shell">
       <div className="admin-topbar">
         <div className="brand" style={{ marginBottom: 0 }}>
-          <div className="brand-icon">A</div>
           <div>
-            <h1 style={{ fontSize: 20 }}>SendIt Admin Console</h1>
+            <h1 style={{ fontSize: 20, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              SENDIT ADMIN CONSOLE
+            </h1>
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
               Add approved users and issue unique User IDs + PINs
             </div>

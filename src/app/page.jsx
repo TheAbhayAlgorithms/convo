@@ -193,16 +193,9 @@ export default function HomePage() {
         </div>
 
         <div className="auth-card">
-          <div className="brand">
-            <div className="brand-icon">S</div>
-            <div>
-              <h1>SendIt</h1>
-              <div className="brand-sub">Private Workspace</div>
-            </div>
+          <div className="brand" style={{ justifyContent: 'center', marginBottom: 22 }}>
+            <h1 style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>SENDIT</h1>
           </div>
-          <p className="auth-subtitle">
-            Sign in with the User ID and PIN provided by your administrator.
-          </p>
 
           {loginError ? <div className="alert alert-error">{loginError}</div> : null}
 
@@ -267,14 +260,10 @@ export default function HomePage() {
     <section className="chat-layout">
       <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
         <div className="sidebar-header">
-          <div className="brand" style={{ marginBottom: 0 }}>
-            <div className="brand-icon" style={{ width: 30, height: 30, fontSize: 14 }}>
-              S
-            </div>
-            <div>
-              <h1 style={{ fontSize: 16, lineHeight: 1.1 }}>SendIt</h1>
-              <div className="brand-sub">Private Workspace</div>
-            </div>
+          <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'center' }}>
+            <h1 style={{ fontSize: 16, lineHeight: 1.1, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              SENDIT
+            </h1>
           </div>
           <button
             type="button"
