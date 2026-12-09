@@ -2,10 +2,18 @@ const loginView = document.getElementById('login-view');
 const chatView = document.getElementById('chat-view');
 const loginForm = document.getElementById('login-form');
 const loginUserId = document.getElementById('login-userid');
-const loginPin = document.getElementById('login-pin');
+const otpGroup = document.getElementById('otp-group');
+const otpRing = document.getElementById('otp-ring');
+const otpInputs = [...otpGroup.querySelectorAll('.otp-input')];
+const otpSlots = [...otpGroup.querySelectorAll('.otp-slot')];
+const otpGlyphs = [...otpGroup.querySelectorAll('.otp-glyph')];
 const togglePinBtn = document.getElementById('toggle-pin-btn');
 const loginError = document.getElementById('login-error');
 const loginSubmit = document.getElementById('login-submit');
+
+let otpValues = Array(otpInputs.length).fill('');
+let showPin = false;
+let ringShown = false;
 
 const sidebar = document.getElementById('sidebar');
 const openSidebarBtn = document.getElementById('open-sidebar-btn');
@@ -37,17 +45,127 @@ const state = {
 function showError(msg) {
   loginError.textContent = msg;
   loginError.classList.remove('hidden');
+  otpGroup.setAttribute('data-invalid', 'true');
+  otpGroup.classList.remove('shake');
+  void otpGroup.offsetWidth;
+  otpGroup.classList.add('shake');
 }
 
 function clearError() {
   loginError.classList.add('hidden');
   loginError.textContent = '';
+  otpGroup.removeAttribute('data-invalid');
 }
 
+function renderOtp(wave = false) {
+  otpInputs.forEach((input, i) => {
+    const ch = otpValues[i] || '';
+    input.value = ch;
+    otpSlots[i].setAttribute('data-filled', ch ? 'true' : 'false');
+    const glyph = otpGlyphs[i];
+    const display = ch ? (showPin ? ch : '•') : '';
+    if (glyph.textContent !== display) {
+      glyph.classList.remove('visible');
+      glyph.style.transitionDelay = wave ? `${i * 35}ms` : '0ms';
+      glyph.textContent = display;
+      if (display) {
+        void glyph.offsetWidth;
+        glyph.classList.add('visible');
+      }
+    }
+  });
+}
+
+function positionRing(slot, glide) {
+  otpRing.classList.toggle('glide', glide);
+  otpRing.style.left = `${slot.offsetLeft}px`;
+  otpRing.style.width = `${slot.offsetWidth}px`;
+  otpRing.classList.add('shown');
+  ringShown = true;
+}
+
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => {
+    const active = document.activeElement;
+    if (otpGroup.contains(active) && active?.parentElement) {
+      positionRing(active.parentElement, false);
+    }
+  }).observe(otpGroup);
+}
+
+otpInputs.forEach((input, index) => {
+  input.addEventListener('focus', () => {
+    positionRing(otpSlots[index], ringShown);
+  });
+
+  input.addEventListener('blur', (e) => {
+    if (!otpGroup.contains(e.relatedTarget)) {
+      otpRing.classList.remove('shown', 'glide');
+      ringShown = false;
+    }
+  });
+
+  input.addEventListener('input', (e) => {
+    clearError();
+    const raw = e.target.value.replace(/\s+/g, '');
+    if (raw.length <= 1) {
+      otpValues[index] = raw;
+      renderOtp(false);
+      if (raw && index < otpInputs.length - 1) {
+        otpInputs[index + 1].focus();
+      }
+      return;
+    }
+    raw
+      .slice(0, otpInputs.length - index)
+      .split('')
+      .forEach((ch, offset) => {
+        otpValues[index + offset] = ch;
+      });
+    renderOtp(true);
+    otpInputs[Math.min(index + raw.length, otpInputs.length - 1)].focus();
+  });
+
+  input.addEventListener('paste', (e) => {
+    e.preventDefault();
+    clearError();
+    const pasted = (e.clipboardData?.getData('text') || '')
+      .replace(/\s+/g, '')
+      .slice(0, otpInputs.length - index);
+    if (!pasted) return;
+    pasted.split('').forEach((ch, offset) => {
+      otpValues[index + offset] = ch;
+    });
+    renderOtp(true);
+    otpInputs[Math.min(index + pasted.length, otpInputs.length - 1)].focus();
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      otpInputs[Math.max(0, index - 1)].focus();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      otpInputs[Math.min(otpInputs.length - 1, index + 1)].focus();
+    } else if (e.key === 'Backspace' && !otpValues[index] && index > 0) {
+      e.preventDefault();
+      otpValues[index - 1] = '';
+      renderOtp(false);
+      otpInputs[index - 1].focus();
+    } else if (e.key === 'Delete' && otpValues[index]) {
+      otpValues[index] = '';
+      renderOtp(false);
+    }
+  });
+});
+
 togglePinBtn.addEventListener('click', () => {
-  const isPwd = loginPin.type === 'password';
-  loginPin.type = isPwd ? 'text' : 'password';
-  togglePinBtn.textContent = isPwd ? 'Hide' : 'Show';
+  showPin = !showPin;
+  togglePinBtn.textContent = showPin ? 'Hide' : 'Show';
+  otpGlyphs.forEach((glyph, i) => {
+    const ch = otpValues[i] || '';
+    glyph.textContent = ch ? (showPin ? ch : '•') : '';
+  });
 });
 
 openSidebarBtn.addEventListener('click', () => sidebar.classList.add('open'));
@@ -68,16 +186,23 @@ async function api(url, options = {}) {
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   clearError();
+  const pin = otpValues.join('').trim();
+  if (!pin) {
+    showError('Please enter your PIN');
+    otpInputs[0].focus();
+    return;
+  }
   loginSubmit.disabled = true;
   try {
     await api('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({
         userId: loginUserId.value.trim(),
-        pin: loginPin.value.trim(),
+        pin,
       }),
     });
-    loginPin.value = '';
+    otpValues = Array(otpInputs.length).fill('');
+    renderOtp(false);
     await enterChat();
   } catch (err) {
     showError(err.message);

@@ -45,17 +45,20 @@
         </div>
 
         <div class="field">
-          <label for="login-pin">PIN / Access Code</label>
-          <div class="input-group">
-            <input
-              id="login-pin"
-              class="input mono"
-              type="password"
-              placeholder="Enter your PIN"
-              required
-            />
-            <button type="button" id="toggle-pin-btn" class="btn btn-secondary">Show</button>
+          <div class="otp-label-row">
+            <label>PIN / Access Code</label>
+            <button type="button" id="toggle-pin-btn" class="otp-toggle-btn">Show</button>
           </div>
+          <div id="otp-group" class="otp-inputs" role="group" aria-label="PIN / Access Code">
+            <div class="otp-slot"><input class="otp-input" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="PIN digit 1 of 6" /><span class="otp-glyph" aria-hidden="true"></span></div>
+            <div class="otp-slot"><input class="otp-input" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="PIN digit 2 of 6" /><span class="otp-glyph" aria-hidden="true"></span></div>
+            <div class="otp-slot"><input class="otp-input" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="PIN digit 3 of 6" /><span class="otp-glyph" aria-hidden="true"></span></div>
+            <div class="otp-slot"><input class="otp-input" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="PIN digit 4 of 6" /><span class="otp-glyph" aria-hidden="true"></span></div>
+            <div class="otp-slot"><input class="otp-input" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="PIN digit 5 of 6" /><span class="otp-glyph" aria-hidden="true"></span></div>
+            <div class="otp-slot"><input class="otp-input" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="PIN digit 6 of 6" /><span class="otp-glyph" aria-hidden="true"></span></div>
+            <span id="otp-ring" class="otp-ring" aria-hidden="true"></span>
+          </div>
+          <span class="otp-description">Enter the 6-digit PIN issued by your administrator</span>
         </div>
 
         <button type="submit" id="login-submit" class="btn btn-primary">Sign In</button>
