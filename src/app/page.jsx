@@ -71,7 +71,7 @@ export default function HomePage() {
   const [unreadMap, setUnreadMap] = useState({});
   const [typingUsers, setTypingUsers] = useState([]);
   const [readReceipts, setReadReceipts] = useState({ peerLastReadId: 0, groupReads: [] });
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat'
 
   // Create group modal state
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
@@ -79,6 +79,17 @@ export default function HomePage() {
   const [selectedMembers, setSelectedMembers] = useState([]);
   const [groupError, setGroupError] = useState('');
   const [creatingGroup, setCreatingGroup] = useState(false);
+
+  // Browser notifications state
+  const [notifStatus, setNotifStatus] = useState('default'); // 'default' | 'granted' | 'denied' | 'unsupported'
+  const notifiedIdsRef = useRef(new Set());
+  const bootstrapInitializedRef = useRef(false);
+  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
+  const [groupInfo, setGroupInfo] = useState(null);
+  const [groupInfoLoading, setGroupInfoLoading] = useState(false);
+  const [groupInfoError, setGroupInfoError] = useState('');
+  const [renameValue, setRenameValue] = useState('');
+  const [addMemberIds, setAddMemberIds] = useState([]);
 
   // Browser notifications state
   const [notifStatus, setNotifStatus] = useState('default'); // 'default' | 'granted' | 'denied' | 'unsupported'
@@ -204,7 +215,50 @@ export default function HomePage() {
       n.onclick = () => {
         window.focus();
         setActiveTarget(target);
-        setSidebarOpen(false);
+        setMobileView('chat');
+        n.close();
+      };
+    } catch {
+      // Ignore environments where Notification constructor is restricted
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifStatus('unsupported');
+    } else {
+      setNotifStatus(Notification.permission);
+    }
+  }, []);
+
+  const requestNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifStatus('unsupported');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifStatus(perm);
+    } catch {
+      setNotifStatus('denied');
+    }
+  };
+
+  const fireNotification = useCallback((msgId, title, body, target) => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    if (notifiedIdsRef.current.has(msgId)) return;
+    notifiedIdsRef.current.add(msgId);
+    try {
+      const n = new Notification(title, {
+        body,
+        icon: '/logo.png',
+        tag: `${target.type}:${target.id}`,
+      });
+      n.onclick = () => {
+        window.focus();
+        setActiveTarget(target);
+        setMobileView('chat');
         n.close();
       };
     } catch {
@@ -428,6 +482,16 @@ export default function HomePage() {
     return () => document.removeEventListener('visibilitychange', onVisChange);
   }, [user, markTargetRead]);
 
+  // Phone back gesture returns from active chat to chat list
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      setMobileView('list');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -470,7 +534,20 @@ export default function HomePage() {
 
   const handleSelectTarget = (type, id) => {
     setActiveTarget({ type, id });
-    setSidebarOpen(false);
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      if (mobileView !== 'chat') {
+        window.history.pushState({ senditView: 'chat' }, '');
+      }
+      setMobileView('chat');
+    }
+  };
+
+  const handleMobileBack = () => {
+    if (typeof window !== 'undefined' && window.history.state?.senditView === 'chat') {
+      window.history.back();
+    } else {
+      setMobileView('list');
+    }
   };
 
   const handleCreateGroup = async (e) => {
@@ -487,7 +564,7 @@ export default function HomePage() {
       setSelectedMembers([]);
       await loadBootstrap();
       setActiveTarget({ type: 'group', id: group.id });
-      setSidebarOpen(false);
+      setMobileView('chat');
     } catch (err) {
       setGroupError(err.message);
     } finally {
@@ -575,7 +652,7 @@ export default function HomePage() {
       await loadBootstrap();
       if (action === 'accept') {
         setActiveTarget({ type: 'group', id: groupId });
-        setSidebarOpen(false);
+        setMobileView('chat');
       }
     } catch {
       // Next poll refreshes state
@@ -1073,8 +1150,12 @@ export default function HomePage() {
     activeTarget?.type === 'group' ? groups.find((g) => g.id === activeTarget.id) : null;
 
   return (
-    <section className="chat-layout" style={vvStyle || undefined}>
-      <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
+    <section
+      className="chat-layout"
+      data-mobile-view={mobileView}
+      style={vvStyle || undefined}
+    >
+      <aside className="sidebar">
         <div className="sidebar-header">
           <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'flex-start' }}>
             <img
@@ -1088,13 +1169,9 @@ export default function HomePage() {
               SENDIT
             </h1>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm mobile-menu-btn"
-            onClick={() => setSidebarOpen(false)}
-          >
-            Close
-          </button>
+          <div className="mobile-menu-btn" style={{ gap: 6 }}>
+            <ThemeToggle />
+          </div>
         </div>
 
         <div className="sidebar-scroll">
@@ -1231,10 +1308,10 @@ export default function HomePage() {
             <button
               type="button"
               className="btn btn-secondary btn-sm mobile-menu-btn"
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Users"
+              onClick={handleMobileBack}
+              aria-label="Back to chats"
             >
-              ← Users
+              ← Back
             </button>
             {activeGroup || activePeer ? (
               <button
