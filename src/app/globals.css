@@ -1481,6 +1481,27 @@ body {
 }
 
 @media (max-width: 767px) {
+  .chat-header {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .chat-header-left {
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .chat-header-target {
+    gap: 8px;
+    padding: 2px 4px;
+  }
+
+  .chat-header-actions {
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
   .notif-label-text,
   .theme-label {
     display: none;
@@ -1714,9 +1735,15 @@ th {
 
   .mobile-menu-btn {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
     min-height: 44px;
     min-width: 44px;
-    padding: 0 10px;
+    padding: 0;
+    border-radius: 50%;
+    flex-shrink: 0;
   }
 
   .emoji-btn,
