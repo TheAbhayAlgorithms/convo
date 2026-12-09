@@ -210,6 +210,9 @@ export default function HomePage() {
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [attachError, setAttachError] = useState('');
   const [pendingFile, setPendingFile] = useState(null); // { file, previewUrl, progress, status: 'ready'|'uploading'|'failed', error }
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState(null);
+  const highlightTimerRef = useRef(null);
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
   const [isSending, setIsSending] = useState(false);
   const isSendingRef = useRef(false);
@@ -547,6 +550,8 @@ export default function HomePage() {
     lastSyncedIdRef.current = 0;
     setNewMsgCount(0);
     setHasMoreMessages(false);
+    setReplyingTo(null);
+    setHighlightedMsgId(null);
     isNearBottomRef.current = true;
     realtimeTypingRef.current.clear();
     setTypingUsers([]);
@@ -1194,6 +1199,7 @@ export default function HomePage() {
     sendTypingSignal(activeTarget, false);
 
     const targetSnapshot = activeTarget;
+    const replySnapshot = replyingTo;
     const tempId = retryTempId || `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const optimisticMsg = {
       id: tempId,
@@ -1203,12 +1209,25 @@ export default function HomePage() {
       recipientId: targetSnapshot.type === 'dm' ? targetSnapshot.id : null,
       content,
       attachment: attachmentMeta,
+      replyTo: replySnapshot
+        ? {
+            id: replySnapshot.id,
+            senderId: replySnapshot.senderId,
+            senderName: replySnapshot.senderName,
+            content: replySnapshot.content || '',
+            attachmentName: replySnapshot.attachment?.name || null,
+            attachmentType: replySnapshot.attachment?.mimeType || null,
+          }
+        : null,
       status: 'sending',
       createdAt: new Date().toISOString(),
     };
 
     setEmojiOpen(false);
     setAttachError('');
+    if (!retryTempId) {
+      setReplyingTo(null);
+    }
     if (retryTempId) {
       setMessages((prev) => prev.map((m) => (m.id === retryTempId ? { ...m, status: 'sending' } : m)));
     } else {
@@ -1219,8 +1238,18 @@ export default function HomePage() {
     try {
       const payload =
         targetSnapshot.type === 'group'
-          ? { groupId: targetSnapshot.id, content, attachmentId: attachmentMeta?.id || undefined }
-          : { recipientId: targetSnapshot.id, content, attachmentId: attachmentMeta?.id || undefined };
+          ? {
+              groupId: targetSnapshot.id,
+              content,
+              attachmentId: attachmentMeta?.id || undefined,
+              replyToId: replySnapshot?.id || undefined,
+            }
+          : {
+              recipientId: targetSnapshot.id,
+              content,
+              attachmentId: attachmentMeta?.id || undefined,
+              replyToId: replySnapshot?.id || undefined,
+            };
       const { message } = await api('/api/chat/messages', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -1320,6 +1349,22 @@ export default function HomePage() {
 
   const handleDeleteFailedMessage = useCallback((tempId) => {
     setMessages((prev) => prev.filter((m) => m.id !== tempId));
+  }, []);
+
+  const handleReplyMessage = useCallback((msg) => {
+    setReplyingTo(msg);
+    textareaRef.current?.focus();
+  }, []);
+
+  const handleJumpToMessage = useCallback((targetId) => {
+    const container = messagesContainerRef.current;
+    if (!container || !targetId) return;
+    const targetEl = container.querySelector(`[data-msg-id="${targetId}"]`);
+    if (!targetEl) return;
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(targetId);
+    clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => setHighlightedMsgId(null), 1500);
   }, []);
 
   const handleMessagesScroll = useCallback(() => {
@@ -1773,11 +1818,14 @@ export default function HomePage() {
                       msg={msg}
                       isOwn={isOwn}
                       grouped={isGrouped}
+                      highlighted={highlightedMsgId === msg.id}
                       statusLabel={statusLabel}
                       onRetry={handleRetryMessage}
                       onDeleteFailed={handleDeleteFailedMessage}
                       onImageLoad={scrollToBottom}
                       onImageClick={setLightboxImage}
+                      onReply={handleReplyMessage}
+                      onJumpToMessage={handleJumpToMessage}
                     />
                   </Fragment>
                 );
@@ -1820,6 +1868,28 @@ export default function HomePage() {
           {attachError ? (
             <div style={{ padding: '0 16px 6px', fontSize: 12.5, color: 'var(--danger-text)' }}>
               {attachError}
+            </div>
+          ) : null}
+
+          {replyingTo ? (
+            <div className="reply-preview-bar">
+              <div className="reply-preview-info">
+                <span className="reply-preview-title">Replying to {replyingTo.senderName}</span>
+                <span className="reply-preview-text">
+                  {replyingTo.content ||
+                    (replyingTo.attachment?.mimeType?.startsWith('image/')
+                      ? 'Photo'
+                      : replyingTo.attachment?.name || 'File')}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setReplyingTo(null)}
+                aria-label="Cancel reply"
+              >
+                ✕
+              </button>
             </div>
           ) : null}
 

@@ -610,10 +610,42 @@ export function createJsonDatabase(dbPath) {
               attachment_type,
               attachment_data: null,
               reply_to_id,
+              edited_at: null,
+              deleted_at: null,
               created_at,
             });
             persist();
             return { lastInsertRowid: id };
+          }
+          if (sql.startsWith('UPDATE messages SET content = ?, edited_at = ? WHERE id = ? AND sender_id = ?')) {
+            const [content, edited_at, id, sender_id] = args;
+            const msg = state.messages.find(
+              (m) => m.id === Number(id) && eqNoCase(m.sender_id, sender_id)
+            );
+            if (msg && !msg.deleted_at) {
+              msg.content = content;
+              msg.edited_at = edited_at;
+              persist();
+              return { changes: 1 };
+            }
+            return { changes: 0 };
+          }
+          if (sql.startsWith("UPDATE messages SET content = '', attachment_id = NULL")) {
+            const [deleted_at, id, sender_id] = args;
+            const msg = state.messages.find(
+              (m) => m.id === Number(id) && eqNoCase(m.sender_id, sender_id)
+            );
+            if (msg) {
+              msg.content = '';
+              msg.attachment_id = null;
+              msg.attachment_name = null;
+              msg.attachment_type = null;
+              msg.attachment_data = null;
+              msg.deleted_at = deleted_at;
+              persist();
+              return { changes: 1 };
+            }
+            return { changes: 0 };
           }
           if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)')) {
             const [sender_id, group_id, content, attachment_name, attachment_type, attachment_data, created_at] = args;

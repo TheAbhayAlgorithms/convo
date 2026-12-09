@@ -148,6 +148,8 @@ function createPostgresAdapter(connectionString) {
           );
           ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_id TEXT REFERENCES attachments(id) ON DELETE SET NULL;
           ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id INTEGER REFERENCES messages(id) ON DELETE SET NULL;
+          ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TEXT;
+          ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at TEXT;
           CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages (reply_to_id) WHERE reply_to_id IS NOT NULL;
           CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_key);
           CREATE INDEX IF NOT EXISTS idx_messages_group_id_desc ON messages (LOWER(group_id), id DESC) WHERE group_id IS NOT NULL;
@@ -363,6 +365,12 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
   if (!msgCols.some((c) => c.name === 'reply_to_id')) {
     db.exec('ALTER TABLE messages ADD COLUMN reply_to_id INTEGER;');
+  }
+  if (!msgCols.some((c) => c.name === 'edited_at')) {
+    db.exec('ALTER TABLE messages ADD COLUMN edited_at TEXT;');
+  }
+  if (!msgCols.some((c) => c.name === 'deleted_at')) {
+    db.exec('ALTER TABLE messages ADD COLUMN deleted_at TEXT;');
   }
 
   const gmCols = db.prepare('PRAGMA table_info(group_members)').all();
