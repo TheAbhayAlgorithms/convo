@@ -1,82 +1,82 @@
 :root,
 [data-theme="dark"] {
-  --bg-canvas: #090909;
+  --bg-canvas: #0A0A0A;
   --surface: #141414;
   --surface-subtle: #1A1A1A;
-  --surface-hover: #1E1E1E;
-  --border: #242424;
-  --border-strong: #333333;
+  --surface-hover: #222222;
+  --border: #262626;
+  --border-strong: #3A3A3A;
 
   --text: #F5F5F5;
   --text-secondary: #D4D4D4;
-  --text-muted: #8A8A8A;
+  --text-muted: #8C8C8C;
 
-  --lemon: #E8FF7A;
-  --lemon-hover: #DDF75E;
+  --lemon: #FFFFFF;
+  --lemon-hover: #E5E5E5;
   --lemon-text: #0A0A0A;
-  --lemon-tint: rgba(232, 255, 122, 0.12);
+  --lemon-tint: rgba(255, 255, 255, 0.12);
 
-  --pill-active-bg: #1E2018;
-  --pill-active-border: rgba(232, 255, 122, 0.45);
-  --pill-active-text: #F5F5F5;
+  --pill-active-bg: #222222;
+  --pill-active-border: #525252;
+  --pill-active-text: #FFFFFF;
 
   --bubble-in-bg: #1A1A1A;
-  --bubble-in-border: #262626;
+  --bubble-in-border: #2A2A2A;
   --bubble-in-text: #F5F5F5;
 
-  --bubble-out-bg: #1F2216;
-  --bubble-out-border: rgba(232, 255, 122, 0.28);
-  --bubble-out-text: #F5F5F5;
+  --bubble-out-bg: #F5F5F5;
+  --bubble-out-border: #FFFFFF;
+  --bubble-out-text: #0A0A0A;
 
-  --emerald: #E8FF7A;
-  --emerald-tint: rgba(232, 255, 122, 0.14);
-  --emerald-text: #E8FF7A;
-  --danger: #EF4444;
-  --danger-tint: rgba(239, 68, 68, 0.14);
-  --danger-text: #FCA5A5;
+  --emerald: #FFFFFF;
+  --emerald-tint: rgba(255, 255, 255, 0.14);
+  --emerald-text: #F5F5F5;
+  --danger: #737373;
+  --danger-tint: rgba(255, 255, 255, 0.08);
+  --danger-text: #E5E5E5;
 
-  --shadow-card: 0 12px 36px rgba(0, 0, 0, 0.45);
-  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 12px 36px rgba(0, 0, 0, 0.5);
+  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 [data-theme="light"] {
-  --bg-canvas: #F3F4F0;
+  --bg-canvas: #F4F4F4;
   --surface: #FFFFFF;
-  --surface-subtle: #F7F8F5;
-  --surface-hover: #EFEFE9;
-  --border: #E4E5DF;
-  --border-strong: #D0D2C8;
+  --surface-subtle: #F9F9F9;
+  --surface-hover: #EDEDED;
+  --border: #E2E2E2;
+  --border-strong: #C9C9C9;
 
   --text: #111111;
   --text-secondary: #404040;
   --text-muted: #737373;
 
-  --lemon: #D9F960;
-  --lemon-hover: #CCF043;
-  --lemon-text: #0A0A0A;
-  --lemon-tint: rgba(217, 249, 96, 0.28);
+  --lemon: #111111;
+  --lemon-hover: #2A2A2A;
+  --lemon-text: #FFFFFF;
+  --lemon-tint: rgba(17, 17, 17, 0.08);
 
-  --pill-active-bg: #F6FBE0;
-  --pill-active-border: #B6D92C;
-  --pill-active-text: #111111;
+  --pill-active-bg: #111111;
+  --pill-active-border: #111111;
+  --pill-active-text: #FFFFFF;
 
-  --bubble-in-bg: #F4F5F2;
-  --bubble-in-border: #E5E7E0;
+  --bubble-in-bg: #F3F3F3;
+  --bubble-in-border: #E2E2E2;
   --bubble-in-text: #111111;
 
-  --bubble-out-bg: #F3FBE0;
-  --bubble-out-border: #D2EC79;
-  --bubble-out-text: #111111;
+  --bubble-out-bg: #111111;
+  --bubble-out-border: #111111;
+  --bubble-out-text: #FFFFFF;
 
-  --emerald: #65A30D;
-  --emerald-tint: rgba(101, 163, 13, 0.12);
-  --emerald-text: #3F6212;
-  --danger: #DC2626;
-  --danger-tint: #FEF2F2;
-  --danger-text: #B91C1C;
+  --emerald: #111111;
+  --emerald-tint: rgba(17, 17, 17, 0.1);
+  --emerald-text: #111111;
+  --danger: #262626;
+  --danger-tint: #F2F2F2;
+  --danger-text: #111111;
 
-  --shadow-card: 0 8px 28px rgba(17, 17, 17, 0.05);
-  --shadow-soft: 0 1px 3px rgba(17, 17, 17, 0.06);
+  --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.06);
+  --shadow-soft: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
 * {
@@ -242,6 +242,76 @@ body {
 .input-group {
   display: flex;
   gap: 8px;
+}
+
+/* ---------- PasswordField-style Masked Shell with EyeMorph ---------- */
+.field-shell {
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  padding-right: 6px;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.field-shell:focus-within {
+  border-color: var(--lemon);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--lemon-tint);
+}
+
+.field-shell-input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 14px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14.5px;
+  font-family: inherit;
+}
+
+.field-shell-input::placeholder {
+  color: var(--text-muted);
+}
+
+.eye-morph-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, transform 140ms ease;
+}
+
+.eye-morph-btn:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.eye-morph-btn:active {
+  transform: scale(0.94);
+}
+
+.eye-slash-path {
+  stroke-dasharray: 29;
+  stroke-dashoffset: 29;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease;
+}
+
+.eye-morph-btn[aria-pressed="true"] .eye-slash-path {
+  stroke-dashoffset: 0;
+  opacity: 1;
 }
 
 /* ---------- OTP / PIN Input (Motion-inspired Gliding Ring & Glyph Rise) ---------- */

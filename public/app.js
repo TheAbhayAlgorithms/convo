@@ -2,6 +2,7 @@ const loginView = document.getElementById('login-view');
 const chatView = document.getElementById('chat-view');
 const loginForm = document.getElementById('login-form');
 const loginUserId = document.getElementById('login-userid');
+const toggleUserIdBtn = document.getElementById('toggle-userid-btn');
 const otpGroup = document.getElementById('otp-group');
 const otpRing = document.getElementById('otp-ring');
 const otpInputs = [...otpGroup.querySelectorAll('.otp-input')];
@@ -166,6 +167,13 @@ togglePinBtn.addEventListener('click', () => {
     const ch = otpValues[i] || '';
     glyph.textContent = ch ? (showPin ? ch : '•') : '';
   });
+});
+
+toggleUserIdBtn.addEventListener('click', () => {
+  const nextVisible = loginUserId.type === 'password';
+  loginUserId.type = nextVisible ? 'text' : 'password';
+  toggleUserIdBtn.setAttribute('aria-pressed', String(nextVisible));
+  toggleUserIdBtn.setAttribute('aria-label', nextVisible ? 'Hide User ID' : 'Show User ID');
 });
 
 openSidebarBtn.addEventListener('click', () => sidebar.classList.add('open'));
