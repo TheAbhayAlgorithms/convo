@@ -117,7 +117,7 @@ export default function HomePage() {
     if (typeof window === 'undefined' || !window.visualViewport) return;
     const vv = window.visualViewport;
     const update = () => {
-      if (window.innerWidth > 768) {
+      if (window.innerWidth > 767) {
         setVvStyle(null);
         return;
       }
@@ -139,6 +139,7 @@ export default function HomePage() {
   // Composer & attachment state
   const [draft, setDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [attachError, setAttachError] = useState('');
   const [pendingFile, setPendingFile] = useState(null); // { file, previewUrl, progress, status: 'ready'|'uploading'|'failed', error }
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
@@ -660,22 +661,30 @@ export default function HomePage() {
   };
 
   useEffect(() => {
-    if (!emojiOpen) return;
+    if (!emojiOpen && !plusMenuOpen) return;
     const onDocClick = (e) => {
       if (composerRef.current && !composerRef.current.contains(e.target)) {
         setEmojiOpen(false);
+        setPlusMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
-  }, [emojiOpen]);
+  }, [emojiOpen, plusMenuOpen]);
 
   const resizeTextarea = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-  }, []);
+    if (!draft) {
+      el.style.height = '42px';
+      el.style.overflowY = 'hidden';
+      return;
+    }
+    el.style.height = '42px';
+    const nextHeight = Math.min(el.scrollHeight, 120);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+  }, [draft]);
 
   useEffect(() => {
     resizeTextarea();
@@ -1309,9 +1318,9 @@ export default function HomePage() {
               type="button"
               className="btn btn-secondary btn-sm mobile-menu-btn"
               onClick={handleMobileBack}
-              aria-label="Back to chats"
+              aria-label="Back to users"
             >
-              ← Back
+              ← Users
             </button>
             {activeGroup || activePeer ? (
               <button
@@ -1603,9 +1612,58 @@ export default function HomePage() {
               onChange={handleFileSelected}
             />
 
+            <div className="plus-menu-wrap">
+              {plusMenuOpen && activeTarget ? (
+                <div className="plus-popover" role="menu" aria-label="Attachment and emoji options">
+                  <button
+                    type="button"
+                    className="plus-popover-item"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      setEmojiOpen((v) => !v);
+                    }}
+                  >
+                    <span>Emoji</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="plus-popover-item"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      imageInputRef.current?.click();
+                    }}
+                  >
+                    <span>Photo</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="plus-popover-item"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                  >
+                    <span>File</span>
+                  </button>
+                </div>
+              ) : null}
+              <button
+                type="button"
+                className="emoji-btn"
+                disabled={!activeTarget}
+                aria-label="Open emoji and attachment menu"
+                onClick={() => {
+                  setEmojiOpen(false);
+                  setPlusMenuOpen((v) => !v);
+                }}
+              >
+                +
+              </button>
+            </div>
+
             <button
               type="button"
-              className="emoji-btn"
+              className="emoji-btn composer-inline-tools"
               disabled={!activeTarget}
               aria-label="Insert emoji"
               title="Emoji"
@@ -1621,7 +1679,7 @@ export default function HomePage() {
 
             <button
               type="button"
-              className="emoji-btn"
+              className="emoji-btn composer-inline-tools"
               disabled={!activeTarget}
               aria-label="Send image"
               title="Send image"
@@ -1636,7 +1694,7 @@ export default function HomePage() {
 
             <button
               type="button"
-              className="emoji-btn"
+              className="emoji-btn composer-inline-tools"
               disabled={!activeTarget}
               aria-label="Send file"
               title="Send file"
