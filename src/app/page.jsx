@@ -6,6 +6,18 @@ import { EyeMorph } from '../components/EyeMorph.jsx';
 import { OtpInput } from '../components/OtpInput.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 
+const EMOJIS = [
+  '😀', '😂', '😍', '🥰', '😎', '🤔',
+  '😭', '🙏', '👍', '❤️', '🔥', '✨',
+  '🎉', '💯', '👋', '👏', '🤝', '🫶',
+];
+
+function isEmojiOnly(text) {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  return trimmed.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\s]/gu, '').length === 0;
+}
+
 async function api(url, options = {}) {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
@@ -39,6 +51,8 @@ export default function HomePage() {
 
   // Composer state
   const [draft, setDraft] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const composerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const lastMsgCountRef = useRef(0);
 
@@ -161,11 +175,23 @@ export default function HomePage() {
     setSidebarOpen(false);
   };
 
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const onDocClick = (e) => {
+      if (composerRef.current && !composerRef.current.contains(e.target)) {
+        setEmojiOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [emojiOpen]);
+
   const handleSend = async (e) => {
     e.preventDefault();
     const content = draft.trim();
     if (!content || !activePeerId) return;
     setDraft('');
+    setEmojiOpen(false);
     try {
       const { message } = await api('/api/chat/messages', {
         method: 'POST',
@@ -382,7 +408,9 @@ export default function HomePage() {
                         <span className="msg-sender">{isOwn ? 'You' : msg.senderName}</span>
                         <span className="msg-time">{timeStr}</span>
                       </div>
-                      <div className="msg-bubble">{msg.content}</div>
+                      <div className={`msg-bubble${isEmojiOnly(msg.content) ? ' emoji-only' : ''}`}>
+                        {msg.content}
+                      </div>
                     </div>
                   </div>
                 );
@@ -393,7 +421,37 @@ export default function HomePage() {
 
           <div className="typing-bar" />
 
-          <form className="composer" onSubmit={handleSend}>
+          <form ref={composerRef} className="composer" onSubmit={handleSend}>
+            {emojiOpen && activePeerId ? (
+              <div className="emoji-popover" role="dialog" aria-label="Emoji picker">
+                {EMOJIS.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    className="emoji-item"
+                    onClick={() => setDraft((prev) => `${prev}${em}`)}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <button
+              type="button"
+              className="emoji-btn"
+              disabled={!activePeerId}
+              aria-label="Insert emoji"
+              onClick={() => setEmojiOpen((v) => !v)}
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+                <line x1="9" y1="9" x2="9.01" y2="9" />
+                <line x1="15" y1="9" x2="15.01" y2="9" />
+              </svg>
+            </button>
+
             <textarea
               rows={1}
               maxLength={2000}
