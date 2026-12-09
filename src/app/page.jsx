@@ -335,7 +335,7 @@ export default function HomePage() {
               className="btn btn-secondary btn-sm mobile-menu-btn"
               onClick={() => setSidebarOpen(true)}
             >
-              Menu
+              Users
             </button>
             <div>
               <div className="chat-title">
