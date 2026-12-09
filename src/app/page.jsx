@@ -84,7 +84,7 @@ export default function HomePage() {
       setMessages([]);
       return;
     }
-    loadMessages(activePeerId).catch(() => {});
+    loadMessages(activePeerId).catch(() => { });
   }, [user, activePeerId, loadMessages]);
 
   // Live polling for messages & online presence
@@ -143,7 +143,7 @@ export default function HomePage() {
   };
 
   const handleLogout = async () => {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => { });
     setUser(null);
     setUsers([]);
     setMessages([]);
