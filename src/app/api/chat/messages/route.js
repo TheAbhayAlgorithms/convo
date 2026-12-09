@@ -25,6 +25,18 @@ function mapMessageRow(r) {
     };
   }
 
+  const replyTo =
+    r.reply_to_id && r.reply_sender_id
+      ? {
+          id: Number(r.reply_to_id),
+          senderId: r.reply_sender_id,
+          senderName: r.reply_sender_name || r.reply_sender_id,
+          content: r.reply_content || '',
+          attachmentName: r.reply_attachment_name || null,
+          attachmentType: r.reply_attachment_type || null,
+        }
+      : null;
+
   return {
     id: r.id,
     senderId: r.sender_id,
@@ -33,9 +45,24 @@ function mapMessageRow(r) {
     recipientId: r.recipient_id || null,
     content: r.content,
     attachment,
+    replyTo,
     createdAt: r.created_at,
   };
 }
+
+const MSG_SELECT_COLS = `
+  m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+  m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data,
+  m.reply_to_id, r.sender_id AS reply_sender_id, ru.display_name AS reply_sender_name,
+  r.content AS reply_content, r.attachment_name AS reply_attachment_name, r.attachment_type AS reply_attachment_type,
+  m.created_at
+`;
+const MSG_FROM_JOINS = `
+  FROM messages m
+  JOIN users u ON u.user_id = m.sender_id
+  LEFT JOIN messages r ON r.id = m.reply_to_id
+  LEFT JOIN users ru ON ru.user_id = r.sender_id
+`;
 
 export async function GET(request) {
   try {
@@ -73,10 +100,7 @@ export async function GET(request) {
       const msgQuery =
         afterId > 0
           ? db.all(
-              `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                      m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-               FROM messages m
-               JOIN users u ON u.user_id = m.sender_id
+              `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
                WHERE m.group_id = ? AND m.id > ?
                ORDER BY m.id ASC
                LIMIT ?`,
@@ -84,20 +108,14 @@ export async function GET(request) {
             )
           : beforeId > 0
             ? db.all(
-                `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                        m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-                 FROM messages m
-                 JOIN users u ON u.user_id = m.sender_id
+                `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
                  WHERE m.group_id = ? AND m.id < ?
                  ORDER BY m.id DESC
                  LIMIT ?`,
                 [groupId, beforeId, limit]
               )
             : db.all(
-                `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                        m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-                 FROM messages m
-                 JOIN users u ON u.user_id = m.sender_id
+                `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
                  WHERE m.group_id = ?
                  ORDER BY m.id DESC
                  LIMIT ?`,
@@ -150,10 +168,7 @@ export async function GET(request) {
       const msgQuery =
         afterId > 0
           ? db.all(
-              `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                      m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-               FROM messages m
-               JOIN users u ON u.user_id = m.sender_id
+              `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
                WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id > ?
                  AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
                ORDER BY m.id ASC
@@ -162,10 +177,7 @@ export async function GET(request) {
             )
           : beforeId > 0
             ? db.all(
-                `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                        m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
-                 FROM messages m
-                 JOIN users u ON u.user_id = m.sender_id
+                `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
                  WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id < ?
                    AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
                  ORDER BY m.id DESC
@@ -173,10 +185,8 @@ export async function GET(request) {
                 [beforeId, currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, limit]
               )
             : db.all(
-                `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                        m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
                  FROM messages m
-                 JOIN users u ON u.user_id = m.sender_id
                  WHERE m.channel_id IS NULL AND m.group_id IS NULL
                    AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
                  ORDER BY m.id DESC
@@ -252,12 +262,41 @@ export async function POST(request) {
 
     const groupId = typeof body?.groupId === 'string' ? body.groupId.trim() : '';
     const recipientId = typeof body?.recipientId === 'string' ? body.recipientId.trim() : '';
+    const replyToIdRaw = Number.parseInt(body?.replyToId, 10) || 0;
     if (!groupId && !recipientId) {
       return NextResponse.json({ error: 'Provide groupId or recipientId' }, { status: 400 });
     }
 
     const createdAt = new Date().toISOString();
     await db.run('UPDATE users SET last_seen_at = ? WHERE user_id = ?', [createdAt, currentUser.user_id]);
+
+    let replyRow = null;
+    if (replyToIdRaw > 0) {
+      replyRow = await db.get(
+        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id, m.channel_id,
+                m.content, m.attachment_name, m.attachment_type
+         FROM messages m
+         JOIN users u ON u.user_id = m.sender_id
+         WHERE m.id = ?`,
+        [replyToIdRaw]
+      );
+      if (!replyRow) {
+        return NextResponse.json({ error: 'Reply target message not found' }, { status: 400 });
+      }
+      if (groupId) {
+        if (!replyRow.group_id || replyRow.group_id.toLowerCase() !== groupId.toLowerCase()) {
+          return NextResponse.json({ error: 'Reply target does not belong to this group' }, { status: 400 });
+        }
+      } else {
+        const a = currentUser.user_id.toLowerCase();
+        const b = recipientId.toLowerCase();
+        const s = String(replyRow.sender_id || '').toLowerCase();
+        const r = String(replyRow.recipient_id || '').toLowerCase();
+        if (replyRow.group_id || replyRow.channel_id || !((s === a && r === b) || (s === b && r === a))) {
+          return NextResponse.json({ error: 'Reply target does not belong to this conversation' }, { status: 400 });
+        }
+      }
+    }
 
     if (groupId) {
       const membership = await db.get(
@@ -270,8 +309,17 @@ export async function POST(request) {
 
       const [result, acceptedMembers] = await Promise.all([
         db.run(
-          'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)',
-          [currentUser.user_id, groupId, content, attachmentId || null, attName, attType, createdAt]
+          'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, reply_to_id, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?)',
+          [
+            currentUser.user_id,
+            groupId,
+            content,
+            attachmentId || null,
+            attName,
+            attType,
+            replyRow ? replyRow.id : null,
+            createdAt,
+          ]
         ),
         db.all(
           "SELECT user_id FROM group_members WHERE group_id = ? AND status = 'accepted'",
@@ -289,6 +337,12 @@ export async function POST(request) {
         attachment_id: attachmentId || null,
         attachment_name: attName,
         attachment_type: attType,
+        reply_to_id: replyRow ? replyRow.id : null,
+        reply_sender_id: replyRow ? replyRow.sender_id : null,
+        reply_sender_name: replyRow ? replyRow.sender_name : null,
+        reply_content: replyRow ? replyRow.content : null,
+        reply_attachment_name: replyRow ? replyRow.attachment_name : null,
+        reply_attachment_type: replyRow ? replyRow.attachment_type : null,
         created_at: createdAt,
       });
 
@@ -313,8 +367,17 @@ export async function POST(request) {
     }
 
     const result = await db.run(
-      'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at) VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?)',
-      [currentUser.user_id, peer.user_id, content, attachmentId || null, attName, attType, createdAt]
+      'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, reply_to_id, created_at) VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        currentUser.user_id,
+        peer.user_id,
+        content,
+        attachmentId || null,
+        attName,
+        attType,
+        replyRow ? replyRow.id : null,
+        createdAt,
+      ]
     );
 
     const msgPayload = mapMessageRow({
@@ -327,6 +390,12 @@ export async function POST(request) {
       attachment_id: attachmentId || null,
       attachment_name: attName,
       attachment_type: attType,
+      reply_to_id: replyRow ? replyRow.id : null,
+      reply_sender_id: replyRow ? replyRow.sender_id : null,
+      reply_sender_name: replyRow ? replyRow.sender_name : null,
+      reply_content: replyRow ? replyRow.content : null,
+      reply_attachment_name: replyRow ? replyRow.attachment_name : null,
+      reply_attachment_type: replyRow ? replyRow.attachment_type : null,
       created_at: createdAt,
     });
 

@@ -8,6 +8,21 @@ import path from 'node:path';
 export function createJsonDatabase(dbPath) {
   const jsonPath = dbPath === ':memory:' ? null : `${dbPath}.json`;
 
+  const hydrateMsg = (st, m) => {
+    const sender = st.users.find((u) => eqNoCase(u.user_id, m.sender_id));
+    const reply = m.reply_to_id ? st.messages.find((rm) => rm.id === m.reply_to_id) : null;
+    const replySender = reply ? st.users.find((u) => eqNoCase(u.user_id, reply.sender_id)) : null;
+    return {
+      ...m,
+      sender_name: sender ? sender.display_name : m.sender_id,
+      reply_sender_id: reply ? reply.sender_id : null,
+      reply_sender_name: reply ? (replySender ? replySender.display_name : reply.sender_id) : null,
+      reply_content: reply ? reply.content : null,
+      reply_attachment_name: reply ? reply.attachment_name : null,
+      reply_attachment_type: reply ? reply.attachment_type : null,
+    };
+  };
+
   let state = {
     users: [],
     sessions: [],
@@ -87,6 +102,10 @@ export function createJsonDatabase(dbPath) {
             return state.group_members.find(
               (m) => eqNoCase(m.group_id, args[0]) && eqNoCase(m.user_id, args[1])
             );
+          }
+          if (sql.includes('FROM messages m') && sql.includes('WHERE m.id = ?')) {
+            const msg = state.messages.find((m) => m.id === Number(args[0]));
+            return msg ? hydrateMsg(state, msg) : undefined;
           }
           if (sql.includes("FROM group_members WHERE group_id = ? AND status = 'accepted' ORDER BY created_at ASC LIMIT 1")) {
             return state.group_members
@@ -278,10 +297,7 @@ export function createJsonDatabase(dbPath) {
               .filter((m) => m.group_id && eqNoCase(m.group_id, groupId) && m.id > afterId)
               .sort((a, b) => a.id - b.id)
               .slice(0, limit)
-              .map((m) => {
-                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
-                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
-              });
+              .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ? AND m.id < ?')) {
             const [groupId, beforeId, limit] = args;
@@ -289,10 +305,7 @@ export function createJsonDatabase(dbPath) {
               .filter((m) => m.group_id && eqNoCase(m.group_id, groupId) && m.id < beforeId)
               .sort((a, b) => b.id - a.id)
               .slice(0, limit)
-              .map((m) => {
-                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
-                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
-              });
+              .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ?')) {
             const [groupId, limit] = args;
@@ -300,10 +313,7 @@ export function createJsonDatabase(dbPath) {
               .filter((m) => m.group_id && eqNoCase(m.group_id, groupId))
               .sort((a, b) => b.id - a.id)
               .slice(0, limit)
-              .map((m) => {
-                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
-                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
-              });
+              .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id > ?')) {
             const [afterId, u1, u2, , , limit] = args;
@@ -318,10 +328,7 @@ export function createJsonDatabase(dbPath) {
               )
               .sort((a, b) => a.id - b.id)
               .slice(0, limit)
-              .map((m) => {
-                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
-                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
-              });
+              .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id < ?')) {
             const [beforeId, u1, u2, , , limit] = args;
@@ -336,10 +343,7 @@ export function createJsonDatabase(dbPath) {
               )
               .sort((a, b) => b.id - a.id)
               .slice(0, limit)
-              .map((m) => {
-                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
-                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
-              });
+              .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.channel_id IS NULL')) {
             const [u1, u2, , , limit] = args;
@@ -353,10 +357,7 @@ export function createJsonDatabase(dbPath) {
               )
               .sort((a, b) => b.id - a.id)
               .slice(0, limit)
-              .map((m) => {
-                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
-                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
-              });
+              .map((m) => hydrateMsg(state, m));
           }
           return [];
         },
@@ -583,7 +584,7 @@ export function createJsonDatabase(dbPath) {
             persist();
             return { changes: 1 };
           }
-          if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at)')) {
+          if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, reply_to_id, created_at)')) {
             const isGroupInsert = sql.includes('VALUES (?, NULL, ?, NULL');
             const isDmInsert = sql.includes('VALUES (?, NULL, NULL, ?');
             const sender_id = args[0];
@@ -594,7 +595,8 @@ export function createJsonDatabase(dbPath) {
             const attachment_id = args[offset + 1];
             const attachment_name = args[offset + 2];
             const attachment_type = args[offset + 3];
-            const created_at = args[offset + 4];
+            const reply_to_id = args[offset + 4] ?? null;
+            const created_at = args[offset + 5];
             const id = state.nextMessageId++;
             state.messages.push({
               id,
@@ -607,6 +609,7 @@ export function createJsonDatabase(dbPath) {
               attachment_name,
               attachment_type,
               attachment_data: null,
+              reply_to_id,
               created_at,
             });
             persist();
