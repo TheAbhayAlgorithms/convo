@@ -124,5 +124,16 @@ describe('SendIt Next.js core auth & database', () => {
     );
     assert.equal(bobAccepted.length, 1);
     assert.equal(bobAccepted[0].name, 'Weekend');
+
+    // Conversation read tracking
+    await db.run(
+      'INSERT INTO conversation_reads (user_id, conversation_key, last_read_id, updated_at) VALUES (?, ?, ?, ?)',
+      [userId, 'dm:bob01', Number(msgRes.lastInsertRowid), now]
+    );
+    const readRow = await db.get(
+      'SELECT last_read_id FROM conversation_reads WHERE user_id = ? AND conversation_key = ?',
+      [userId, 'dm:bob01']
+    );
+    assert.equal(Number(readRow.last_read_id), Number(msgRes.lastInsertRowid));
   });
 });

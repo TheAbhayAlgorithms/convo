@@ -446,6 +446,7 @@ export default function HomePage() {
         lastSyncedIdRef.current = message.id;
       }
       setMessages((prev) => prev.map((m) => (m.id === tempId ? message : m)));
+      loadBootstrap().catch(() => {});
       return true;
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
