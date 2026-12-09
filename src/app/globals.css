@@ -1451,31 +1451,46 @@ body {
   padding: 6px;
   box-shadow: var(--shadow-card);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 4px;
   z-index: 26;
-  min-width: 140px;
 }
 
 .plus-popover-item {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: 0;
   border: none;
   border-radius: 10px;
   background: transparent;
   color: var(--text);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 500;
   cursor: pointer;
-  text-align: left;
 }
 
 .plus-popover-item:hover {
   background: var(--surface-hover);
+}
+
+.notif-icon-only {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 767px) {
+  .notif-label-text {
+    display: none;
+  }
+
+  .notif-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
 }
 
 .emoji-popover {

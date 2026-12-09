@@ -1150,26 +1150,50 @@ export default function HomePage() {
             {notifStatus === 'default' ? (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary btn-sm notif-btn"
                 onClick={requestNotifications}
+                aria-label="Enable notifications"
+                title="Enable notifications"
               >
-                Enable notifications
+                <span className="notif-icon-only" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                  </svg>
+                </span>
+                <span className="notif-label-text">Enable notifications</span>
               </button>
             ) : notifStatus === 'granted' ? (
               <span
-                className="role-pill"
-                style={{ padding: '5px 10px' }}
+                className="role-pill notif-btn"
+                style={{ padding: '5px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                 title="Browser notifications enabled"
+                aria-label="Alerts on"
               >
-                Alerts on
+                <span className="notif-icon-only" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                  </svg>
+                </span>
+                <span className="notif-label-text">Alerts on</span>
               </span>
             ) : notifStatus === 'denied' ? (
               <span
-                className="role-pill"
-                style={{ padding: '5px 10px' }}
+                className="role-pill notif-btn"
+                style={{ padding: '5px 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                 title="Notifications blocked in browser settings"
+                aria-label="Alerts blocked"
               >
-                Alerts blocked
+                <span className="notif-icon-only" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" />
+                    <path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" />
+                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                    <line x1="2" y1="2" x2="22" y2="22" />
+                  </svg>
+                </span>
+                <span className="notif-label-text">Alerts blocked</span>
               </span>
             ) : null}
             <ThemeToggle />
@@ -1404,32 +1428,49 @@ export default function HomePage() {
                   <button
                     type="button"
                     className="plus-popover-item"
+                    aria-label="Emoji"
+                    title="Emoji"
                     onClick={() => {
                       setPlusMenuOpen(false);
                       setEmojiOpen((v) => !v);
                     }}
                   >
-                    <span>Emoji</span>
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+                      <line x1="9" y1="9" x2="9.01" y2="9" />
+                      <line x1="15" y1="9" x2="15.01" y2="9" />
+                    </svg>
                   </button>
                   <button
                     type="button"
                     className="plus-popover-item"
+                    aria-label="Send image"
+                    title="Send image"
                     onClick={() => {
                       setPlusMenuOpen(false);
                       imageInputRef.current?.click();
                     }}
                   >
-                    <span>Photo</span>
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="3" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <path d="m21 15-5-5L5 21" />
+                    </svg>
                   </button>
                   <button
                     type="button"
                     className="plus-popover-item"
+                    aria-label="Send file"
+                    title="Send file"
                     onClick={() => {
                       setPlusMenuOpen(false);
                       fileInputRef.current?.click();
                     }}
                   >
-                    <span>File</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                    </svg>
                   </button>
                 </div>
               ) : null}
