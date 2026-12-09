@@ -63,6 +63,9 @@ export default function HomePage() {
   // Composer state
   const [draft, setDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [attachError, setAttachError] = useState('');
+  const imageInputRef = useRef(null);
+  const fileInputRef = useRef(null);
   const composerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const lastMsgCountRef = useRef(0);
@@ -244,15 +247,16 @@ export default function HomePage() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [emojiOpen]);
 
-  const sendContent = async (text) => {
-    const content = text.trim();
-    if (!content || !activeTarget) return;
+  const sendContent = async (text, attachment = null) => {
+    const content = (text || '').trim();
+    if ((!content && !attachment) || !activeTarget) return;
     setEmojiOpen(false);
+    setAttachError('');
     try {
       const payload =
         activeTarget.type === 'group'
-          ? { groupId: activeTarget.id, content }
-          : { recipientId: activeTarget.id, content };
+          ? { groupId: activeTarget.id, content, attachment }
+          : { recipientId: activeTarget.id, content, attachment };
       const { message } = await api('/api/chat/messages', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -262,8 +266,33 @@ export default function HomePage() {
       if (err.status === 401) {
         setUser(null);
         setLoginError('Session expired. Please sign in again.');
+      } else {
+        setAttachError(err.message);
       }
     }
+  };
+
+  const handleFileSelected = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeTarget) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setAttachError('File must be under 2 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      const caption = draft.trim();
+      setDraft('');
+      await sendContent(caption, {
+        name: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        dataUrl,
+      });
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSend = async (e) => {
@@ -553,9 +582,34 @@ export default function HomePage() {
                         <span className="msg-sender">{isOwn ? 'You' : msg.senderName}</span>
                         <span className="msg-time">{timeStr}</span>
                       </div>
-                      <div className={`msg-bubble${isEmojiOnly(msg.content) ? ' emoji-only' : ''}`}>
-                        {msg.content}
-                      </div>
+                      {msg.attachment ? (
+                        msg.attachment.mimeType?.startsWith('image/') ? (
+                          <a href={msg.attachment.dataUrl} download={msg.attachment.name}>
+                            <img
+                              src={msg.attachment.dataUrl}
+                              alt={msg.attachment.name}
+                              className="msg-image"
+                            />
+                          </a>
+                        ) : (
+                          <a
+                            href={msg.attachment.dataUrl}
+                            download={msg.attachment.name}
+                            className="msg-file-card"
+                          >
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+                              <path d="M14 2v6h6" />
+                            </svg>
+                            <span className="msg-file-name">{msg.attachment.name}</span>
+                          </a>
+                        )
+                      ) : null}
+                      {msg.content ? (
+                        <div className={`msg-bubble${isEmojiOnly(msg.content) ? ' emoji-only' : ''}`}>
+                          {msg.content}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -579,6 +633,12 @@ export default function HomePage() {
             </div>
           ) : null}
 
+          {attachError ? (
+            <div style={{ padding: '0 16px 6px', fontSize: 12.5, color: 'var(--danger-text)' }}>
+              {attachError}
+            </div>
+          ) : null}
+
           <form ref={composerRef} className="composer" onSubmit={handleSend}>
             {emojiOpen && activeTarget ? (
               <div className="emoji-popover" role="dialog" aria-label="Emoji picker">
@@ -595,11 +655,26 @@ export default function HomePage() {
               </div>
             ) : null}
 
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={handleFileSelected}
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              hidden
+              onChange={handleFileSelected}
+            />
+
             <button
               type="button"
               className="emoji-btn"
               disabled={!activeTarget}
               aria-label="Insert emoji"
+              title="Emoji"
               onClick={() => setEmojiOpen((v) => !v)}
             >
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -607,6 +682,34 @@ export default function HomePage() {
                 <path d="M8 14s1.5 2 4 2 4-2 4-2" />
                 <line x1="9" y1="9" x2="9.01" y2="9" />
                 <line x1="15" y1="9" x2="15.01" y2="9" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className="emoji-btn"
+              disabled={!activeTarget}
+              aria-label="Send image"
+              title="Send image"
+              onClick={() => imageInputRef.current?.click()}
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <path d="m21 15-5-5L5 21" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className="emoji-btn"
+              disabled={!activeTarget}
+              aria-label="Send file"
+              title="Send file"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
               </svg>
             </button>
 

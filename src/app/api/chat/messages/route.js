@@ -2,6 +2,27 @@ import { NextResponse } from 'next/server';
 import { getDb } from '../../../../lib/db.js';
 import { requireUserFromRequest } from '../../../../lib/auth.js';
 
+const MAX_ATTACHMENT_DATA_LEN = 3_000_000; // ~2 MB file encoded as base64 data URL
+
+function mapMessageRow(r) {
+  return {
+    id: r.id,
+    senderId: r.sender_id,
+    senderName: r.sender_name,
+    groupId: r.group_id || null,
+    recipientId: r.recipient_id || null,
+    content: r.content,
+    attachment: r.attachment_data
+      ? {
+          name: r.attachment_name || 'file',
+          mimeType: r.attachment_type || 'application/octet-stream',
+          dataUrl: r.attachment_data,
+        }
+      : null,
+    createdAt: r.created_at,
+  };
+}
+
 export async function GET(request) {
   try {
     const db = getDb();
@@ -30,7 +51,8 @@ export async function GET(request) {
       }
 
       rows = await db.all(
-        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id, m.content, m.created_at
+        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
          FROM messages m
          JOIN users u ON u.user_id = m.sender_id
          WHERE m.group_id = ?
@@ -45,7 +67,8 @@ export async function GET(request) {
       }
 
       rows = await db.all(
-        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id, m.content, m.created_at
+        `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
          FROM messages m
          JOIN users u ON u.user_id = m.sender_id
          WHERE m.channel_id IS NULL AND m.group_id IS NULL
@@ -56,17 +79,7 @@ export async function GET(request) {
       );
     }
 
-    const messages = rows.reverse().map((r) => ({
-      id: r.id,
-      senderId: r.sender_id,
-      senderName: r.sender_name,
-      groupId: r.group_id || null,
-      recipientId: r.recipient_id || null,
-      content: r.content,
-      createdAt: r.created_at,
-    }));
-
-    return NextResponse.json({ messages });
+    return NextResponse.json({ messages: rows.reverse().map(mapMessageRow) });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });
   }
@@ -82,8 +95,22 @@ export async function POST(request) {
 
     const body = await request.json().catch(() => ({}));
     const content = typeof body?.content === 'string' ? body.content.trim() : '';
-    if (!content || content.length > 2000) {
-      return NextResponse.json({ error: 'Message content must be 1-2000 characters' }, { status: 400 });
+    const rawAtt = body?.attachment;
+    let attName = null;
+    let attType = null;
+    let attData = null;
+
+    if (rawAtt && typeof rawAtt === 'object') {
+      attName = typeof rawAtt.name === 'string' ? rawAtt.name.trim().slice(0, 120) : 'file';
+      attType = typeof rawAtt.mimeType === 'string' ? rawAtt.mimeType.trim().slice(0, 100) : 'application/octet-stream';
+      attData = typeof rawAtt.dataUrl === 'string' ? rawAtt.dataUrl : '';
+      if (!attData.startsWith('data:') || attData.length > MAX_ATTACHMENT_DATA_LEN) {
+        return NextResponse.json({ error: 'Attachment is invalid or exceeds 2 MB limit' }, { status: 400 });
+      }
+    }
+
+    if ((!content && !attData) || content.length > 2000) {
+      return NextResponse.json({ error: 'Provide a message or attachment (max 2000 chars)' }, { status: 400 });
     }
 
     const groupId = typeof body?.groupId === 'string' ? body.groupId.trim() : '';
@@ -105,21 +132,24 @@ export async function POST(request) {
       }
 
       const result = await db.run(
-        'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, created_at) VALUES (?, NULL, ?, NULL, ?, ?)',
-        [currentUser.user_id, groupId, content, createdAt]
+        'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)',
+        [currentUser.user_id, groupId, content, attName, attType, attData, createdAt]
       );
 
       return NextResponse.json(
         {
-          message: {
+          message: mapMessageRow({
             id: Number(result.lastInsertRowid),
-            senderId: currentUser.user_id,
-            senderName: currentUser.display_name,
-            groupId,
-            recipientId: null,
+            sender_id: currentUser.user_id,
+            sender_name: currentUser.display_name,
+            group_id: groupId,
+            recipient_id: null,
             content,
-            createdAt,
-          },
+            attachment_name: attName,
+            attachment_type: attType,
+            attachment_data: attData,
+            created_at: createdAt,
+          }),
         },
         { status: 201 }
       );
@@ -131,21 +161,24 @@ export async function POST(request) {
     }
 
     const result = await db.run(
-      'INSERT INTO messages (sender_id, channel_id, recipient_id, content, created_at) VALUES (?, NULL, ?, ?, ?)',
-      [currentUser.user_id, peer.user_id, content, createdAt]
+      'INSERT INTO messages (sender_id, channel_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)',
+      [currentUser.user_id, peer.user_id, content, attName, attType, attData, createdAt]
     );
 
     return NextResponse.json(
       {
-        message: {
+        message: mapMessageRow({
           id: Number(result.lastInsertRowid),
-          senderId: currentUser.user_id,
-          senderName: currentUser.display_name,
-          groupId: null,
-          recipientId: peer.user_id,
+          sender_id: currentUser.user_id,
+          sender_name: currentUser.display_name,
+          group_id: null,
+          recipient_id: peer.user_id,
           content,
-          createdAt,
-        },
+          attachment_name: attName,
+          attachment_type: attType,
+          attachment_data: attData,
+          created_at: createdAt,
+        }),
       },
       { status: 201 }
     );

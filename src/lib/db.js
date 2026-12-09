@@ -94,10 +94,16 @@ function createPostgresAdapter(connectionString) {
             group_id TEXT REFERENCES groups(id) ON DELETE CASCADE,
             recipient_id TEXT REFERENCES users(user_id) ON DELETE CASCADE,
             content TEXT NOT NULL,
+            attachment_name TEXT,
+            attachment_type TEXT,
+            attachment_data TEXT,
             created_at TEXT NOT NULL
           );
 
           ALTER TABLE messages ADD COLUMN IF NOT EXISTS group_id TEXT REFERENCES groups(id) ON DELETE CASCADE;
+          ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_name TEXT;
+          ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_type TEXT;
+          ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_data TEXT;
 
           CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, id);
           CREATE INDEX IF NOT EXISTS idx_messages_group ON messages(group_id, id);
@@ -234,6 +240,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       group_id TEXT,
       recipient_id TEXT,
       content TEXT NOT NULL,
+      attachment_name TEXT,
+      attachment_type TEXT,
+      attachment_data TEXT,
       created_at TEXT NOT NULL,
       FOREIGN KEY (sender_id) REFERENCES users(user_id) ON DELETE CASCADE,
       FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE,
@@ -255,6 +264,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   const msgCols = db.prepare('PRAGMA table_info(messages)').all();
   if (!msgCols.some((c) => c.name === 'group_id')) {
     db.exec('ALTER TABLE messages ADD COLUMN group_id TEXT;');
+  }
+  if (!msgCols.some((c) => c.name === 'attachment_name')) {
+    db.exec('ALTER TABLE messages ADD COLUMN attachment_name TEXT;');
+    db.exec('ALTER TABLE messages ADD COLUMN attachment_type TEXT;');
+    db.exec('ALTER TABLE messages ADD COLUMN attachment_data TEXT;');
   }
 
   return wrapSyncDatabase(db, 'sqlite');

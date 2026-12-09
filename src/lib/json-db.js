@@ -296,6 +296,42 @@ export function createJsonDatabase(dbPath) {
             persist();
             return { changes: member ? 1 : 0 };
           }
+          if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)')) {
+            const [sender_id, group_id, content, attachment_name, attachment_type, attachment_data, created_at] = args;
+            const id = state.nextMessageId++;
+            state.messages.push({
+              id,
+              sender_id,
+              channel_id: null,
+              group_id,
+              recipient_id: null,
+              content,
+              attachment_name,
+              attachment_type,
+              attachment_data,
+              created_at,
+            });
+            persist();
+            return { lastInsertRowid: id };
+          }
+          if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)')) {
+            const [sender_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at] = args;
+            const id = state.nextMessageId++;
+            state.messages.push({
+              id,
+              sender_id,
+              channel_id: null,
+              group_id: null,
+              recipient_id,
+              content,
+              attachment_name,
+              attachment_type,
+              attachment_data,
+              created_at,
+            });
+            persist();
+            return { lastInsertRowid: id };
+          }
           if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')) {
             const [sender_id, group_id, content, created_at] = args;
             const id = state.nextMessageId++;

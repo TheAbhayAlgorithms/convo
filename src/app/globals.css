@@ -1029,6 +1029,40 @@ body {
   line-height: 1.2;
 }
 
+.msg-image {
+  display: block;
+  max-width: min(280px, 68vw);
+  max-height: 300px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  object-fit: cover;
+}
+
+.msg-file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  max-width: 260px;
+}
+
+.msg-file-card:hover {
+  background: var(--surface-hover);
+}
+
+.msg-file-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .typing-bar {
   min-height: 20px;
   padding: 0 24px 4px;
