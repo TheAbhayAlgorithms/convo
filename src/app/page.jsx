@@ -615,11 +615,7 @@ export default function HomePage() {
                   </span>
                   {unreadMap[`group:${grp.id}`] ? (
                     <span className="unread-badge">{unreadMap[`group:${grp.id}`]}</span>
-                  ) : (
-                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      {grp.memberCount}
-                    </span>
-                  )}
+                  ) : null}
                 </button>
               ))
             )}
