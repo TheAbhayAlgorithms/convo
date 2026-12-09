@@ -150,7 +150,14 @@ export default function AdminPage() {
         </div>
 
         <div className="auth-card">
-          <div className="brand" style={{ justifyContent: 'center', marginBottom: 12 }}>
+          <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 12, gap: 10 }}>
+            <img
+              src="/logo.jpg"
+              alt="SendIt logo"
+              width={52}
+              height={52}
+              style={{ borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border)' }}
+            />
             <h1 style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>SENDIT ADMIN</h1>
           </div>
           <p className="auth-subtitle">
@@ -204,6 +211,13 @@ export default function AdminPage() {
     <section className="admin-shell">
       <div className="admin-topbar">
         <div className="brand" style={{ marginBottom: 0 }}>
+          <img
+            src="/logo.jpg"
+            alt="SendIt logo"
+            width={36}
+            height={36}
+            style={{ borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border)' }}
+          />
           <div>
             <h1 style={{ fontSize: 20, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
               SENDIT ADMIN CONSOLE

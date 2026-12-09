@@ -193,7 +193,14 @@ export default function HomePage() {
         </div>
 
         <div className="auth-card">
-          <div className="brand" style={{ justifyContent: 'center', marginBottom: 22 }}>
+          <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 22, gap: 10 }}>
+            <img
+              src="/logo.jpg"
+              alt="SendIt logo"
+              width={56}
+              height={56}
+              style={{ borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border)' }}
+            />
             <h1 style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>SENDIT</h1>
           </div>
 
@@ -261,6 +268,13 @@ export default function HomePage() {
       <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
         <div className="sidebar-header">
           <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'center' }}>
+            <img
+              src="/logo.jpg"
+              alt="SendIt logo"
+              width={28}
+              height={28}
+              style={{ borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border)' }}
+            />
             <h1 style={{ fontSize: 16, lineHeight: 1.1, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
               SENDIT
             </h1>
