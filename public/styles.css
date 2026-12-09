@@ -86,7 +86,7 @@
 }
 
 body {
-  font-family: 'Newsreader', Georgia, Cambria, 'Times New Roman', Times, serif;
+  font-family: 'Source Serif 4', Georgia, Cambria, 'Times New Roman', Times, serif;
   font-optical-sizing: auto;
   background: var(--bg-canvas);
   color: var(--text);
@@ -101,7 +101,7 @@ body {
 }
 
 .mono {
-  font-family: 'Newsreader', Georgia, Cambria, 'Times New Roman', Times, serif;
+  font-family: 'Source Serif 4', Georgia, Cambria, 'Times New Roman', Times, serif;
   letter-spacing: 0.01em;
 }
 
