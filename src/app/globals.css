@@ -2991,3 +2991,7 @@ textarea:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+[data-theme="dark"] .brand img[src="/logo.png"] {
+  filter: invert(1);
+}
