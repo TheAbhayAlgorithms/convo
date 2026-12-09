@@ -23,8 +23,7 @@
   --presence: #10B981;
   --presence-text: #0D9488;
 
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Newsreader', Georgia, Cambria, 'Times New Roman', Times, serif;
 
   --radius-bubble: 16px;
   --radius-tail: 5px;
