@@ -84,17 +84,8 @@ export default function HomePage() {
   const [notifStatus, setNotifStatus] = useState('default'); // 'default' | 'granted' | 'denied' | 'unsupported'
   const notifiedIdsRef = useRef(new Set());
   const bootstrapInitializedRef = useRef(false);
-  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
-  const [groupInfo, setGroupInfo] = useState(null);
-  const [groupInfoLoading, setGroupInfoLoading] = useState(false);
-  const [groupInfoError, setGroupInfoError] = useState('');
-  const [renameValue, setRenameValue] = useState('');
-  const [addMemberIds, setAddMemberIds] = useState([]);
 
-  // Browser notifications state
-  const [notifStatus, setNotifStatus] = useState('default'); // 'default' | 'granted' | 'denied' | 'unsupported'
-  const notifiedIdsRef = useRef(new Set());
-  const bootstrapInitializedRef = useRef(false);
+  // Group Info panel state
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [groupInfo, setGroupInfo] = useState(null);
   const [groupInfoLoading, setGroupInfoLoading] = useState(false);
@@ -186,41 +177,6 @@ export default function HomePage() {
       setNotifStatus('unsupported');
     } else {
       setNotifStatus(Notification.permission);
-    }
-  }, []);
-
-  const requestNotifications = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setNotifStatus('unsupported');
-      return;
-    }
-    try {
-      const perm = await Notification.requestPermission();
-      setNotifStatus(perm);
-    } catch {
-      setNotifStatus('denied');
-    }
-  };
-
-  const fireNotification = useCallback((msgId, title, body, target) => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission !== 'granted') return;
-    if (notifiedIdsRef.current.has(msgId)) return;
-    notifiedIdsRef.current.add(msgId);
-    try {
-      const n = new Notification(title, {
-        body,
-        icon: '/logo.png',
-        tag: `${target.type}:${target.id}`,
-      });
-      n.onclick = () => {
-        window.focus();
-        setActiveTarget(target);
-        setMobileView('chat');
-        n.close();
-      };
-    } catch {
-      // Ignore environments where Notification constructor is restricted
     }
   }, []);
 
@@ -978,177 +934,7 @@ export default function HomePage() {
             <Link href="/admin">Administrator Console</Link>
           </p>
         </div>
-        {groupInfoOpen ? (
-        <div
-          className="modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setGroupInfoOpen(false);
-          }}
-        >
-          <div className="modal-card" style={{ maxWidth: 440 }}>
-            <div className="modal-header">
-              <h2>Group Info</h2>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setGroupInfoOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-
-            {groupInfoError ? <div className="alert alert-error">{groupInfoError}</div> : null}
-
-            {groupInfoLoading || !groupInfo ? (
-              <div style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>Loading group info...</div>
-            ) : (
-              <>
-                {groupInfo.group.myRole === 'admin' ? (
-                  <form className="field" onSubmit={handleRenameGroup}>
-                    <label htmlFor="rename-group-input">Group Name</label>
-                    <div className="input-group">
-                      <input
-                        id="rename-group-input"
-                        className="input"
-                        type="text"
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        maxLength={50}
-                        required
-                      />
-                      <button type="submit" className="btn btn-primary btn-sm">
-                        Rename
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <div>
-                    <div style={{ fontSize: 16, fontWeight: 700 }}>{groupInfo.group.name}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      Only group admins can rename or manage members
-                    </div>
-                  </div>
-                )}
-
-                <div className="field">
-                  <label>Members ({groupInfo.members.length})</label>
-                  <div className="member-checklist">
-                    {groupInfo.members.map((m) => {
-                      const isSelf = m.userId.toLowerCase() === user.userId.toLowerCase();
-                      return (
-                        <div
-                          key={m.userId}
-                          className="member-check-row"
-                          style={{ cursor: 'default', justifyContent: 'space-between' }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span>{m.displayName}</span>
-                            <span className={`role-pill${m.role === 'admin' ? ' admin' : ''}`}>
-                              {m.role}
-                            </span>
-                            {m.status === 'pending' ? (
-                              <span className="role-pill">pending</span>
-                            ) : null}
-                          </div>
-                          {groupInfo.group.myRole === 'admin' && !isSelf ? (
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => handleRemoveOrLeaveGroup(m.userId, false)}
-                            >
-                              Remove
-                            </button>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {groupInfo.group.myRole === 'admin' ? (
-                  (() => {
-                    const existingIds = new Set(groupInfo.members.map((m) => m.userId.toLowerCase()));
-                    const invitable = peers.filter((p) => !existingIds.has(p.userId.toLowerCase()));
-                    if (invitable.length === 0) return null;
-                    return (
-                      <div className="field">
-                        <label>Add Workspace Members</label>
-                        <div className="member-checklist" style={{ maxHeight: 130 }}>
-                          {invitable.map((p) => {
-                            const checked = addMemberIds.includes(p.userId);
-                            return (
-                              <label key={p.userId} className="member-check-row">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() =>
-                                    setAddMemberIds((prev) =>
-                                      checked ? prev.filter((id) => id !== p.userId) : [...prev, p.userId]
-                                    )
-                                  }
-                                />
-                                <span>{p.displayName}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={addMemberIds.length === 0}
-                          onClick={handleAddGroupMembers}
-                          style={{ alignSelf: 'flex-start', marginTop: 4 }}
-                        >
-                          Invite Selected
-                        </button>
-                      </div>
-                    );
-                  })()
-                ) : null}
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 4 }}>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={() => handleRemoveOrLeaveGroup(user.userId, true)}
-                  >
-                    Leave Group
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      ) : null}
-
-      {lightboxImage ? (
-        <div
-          className="lightbox-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setLightboxImage(null);
-          }}
-        >
-          <img src={lightboxImage.url} alt={lightboxImage.name} className="lightbox-img" />
-          <div className="lightbox-actions">
-            <a
-              href={lightboxImage.url}
-              download={lightboxImage.name}
-              className="btn btn-primary btn-sm"
-              style={{ textDecoration: 'none' }}
-            >
-              Download
-            </a>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setLightboxImage(null)}
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      ) : null}
-    </section>
+      </section>
     );
   }
 
