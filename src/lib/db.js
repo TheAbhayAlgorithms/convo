@@ -128,6 +128,19 @@ function createPostgresAdapter(connectionString) {
             PRIMARY KEY (conversation_key, user_id)
           );
           CREATE INDEX IF NOT EXISTS idx_typing_status_conv ON typing_status(conversation_key, expires_at);
+
+          CREATE TABLE IF NOT EXISTS attachments (
+            id TEXT PRIMARY KEY,
+            uploader_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            conversation_key TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            data_base64 TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          );
+          ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_id TEXT REFERENCES attachments(id) ON DELETE SET NULL;
+          CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_key);
         `);
       })();
     }
@@ -293,6 +306,19 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_typing_status_conv ON typing_status(conversation_key, expires_at);
+
+    CREATE TABLE IF NOT EXISTS attachments (
+      id TEXT PRIMARY KEY COLLATE NOCASE,
+      uploader_id TEXT NOT NULL COLLATE NOCASE,
+      conversation_key TEXT NOT NULL COLLATE NOCASE,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      data_base64 TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (uploader_id) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_key);
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all();
@@ -308,6 +334,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     db.exec('ALTER TABLE messages ADD COLUMN attachment_name TEXT;');
     db.exec('ALTER TABLE messages ADD COLUMN attachment_type TEXT;');
     db.exec('ALTER TABLE messages ADD COLUMN attachment_data TEXT;');
+  }
+  if (!msgCols.some((c) => c.name === 'attachment_id')) {
+    db.exec('ALTER TABLE messages ADD COLUMN attachment_id TEXT;');
   }
 
   return wrapSyncDatabase(db, 'sqlite');

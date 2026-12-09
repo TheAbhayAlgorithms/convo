@@ -151,3 +151,27 @@ export function cookieOptions(expiresAt) {
     maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
   };
 }
+
+export function createSignedAttachmentUrl(attachmentId, ttlMs = 1000 * 60 * 60) {
+  const exp = Date.now() + ttlMs;
+  const secret = resolveAdminSecret();
+  const sig = crypto
+    .createHmac('sha256', secret)
+    .update(`${attachmentId}:${exp}`)
+    .digest('hex');
+  return `/api/chat/attachments/${encodeURIComponent(attachmentId)}?exp=${exp}&sig=${sig}`;
+}
+
+export function verifyAttachmentSignature(attachmentId, expStr, sig) {
+  const exp = Number.parseInt(expStr, 10);
+  if (!Number.isFinite(exp) || exp <= Date.now() || typeof sig !== 'string') return false;
+  const secret = resolveAdminSecret();
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(`${attachmentId}:${exp}`)
+    .digest('hex');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
