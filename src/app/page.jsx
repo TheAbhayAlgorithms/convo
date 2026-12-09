@@ -1,0 +1,418 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { EyeMorph } from '../components/EyeMorph.jsx';
+import { OtpInput } from '../components/OtpInput.jsx';
+import { ThemeToggle } from '../components/ThemeToggle.jsx';
+
+async function api(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+export default function HomePage() {
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [user, setUser] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [activePeerId, setActivePeerId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [unread, setUnread] = useState({});
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Login form state
+  const [userIdInput, setUserIdInput] = useState('');
+  const [showUserId, setShowUserId] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Composer state
+  const [draft, setDraft] = useState('');
+  const messagesEndRef = useRef(null);
+  const lastMsgCountRef = useRef(0);
+
+  const loadBootstrap = useCallback(async () => {
+    const data = await api('/api/chat/bootstrap');
+    setUser(data.user);
+    setUsers(data.users);
+    const peers = data.users.filter((u) => u.userId !== data.user.userId);
+    setActivePeerId((prev) => {
+      if (prev && peers.some((p) => p.userId === prev)) return prev;
+      return peers.length > 0 ? peers[0].userId : null;
+    });
+    return data;
+  }, []);
+
+  const loadMessages = useCallback(async (peerId) => {
+    if (!peerId) {
+      setMessages([]);
+      return;
+    }
+    const data = await api(`/api/chat/messages?dmWith=${encodeURIComponent(peerId)}&limit=80`);
+    setMessages(data.messages);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        await loadBootstrap();
+      } catch {
+        if (active) setUser(null);
+      } finally {
+        if (active) setCheckingAuth(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadBootstrap]);
+
+  useEffect(() => {
+    if (!user || !activePeerId) {
+      setMessages([]);
+      return;
+    }
+    loadMessages(activePeerId).catch(() => {});
+  }, [user, activePeerId, loadMessages]);
+
+  // Live polling for messages & online presence
+  useEffect(() => {
+    if (!user) return;
+    const timer = setInterval(async () => {
+      try {
+        await loadBootstrap();
+        if (activePeerId) {
+          await loadMessages(activePeerId);
+        }
+      } catch (err) {
+        if (err.status === 401) {
+          setUser(null);
+          setLoginError('Your session ended. Please sign in again.');
+        }
+      }
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [user, activePeerId, loadBootstrap, loadMessages]);
+
+  useEffect(() => {
+    if (messages.length !== lastMsgCountRef.current) {
+      lastMsgCountRef.current = messages.length;
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages]);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    const cleanPin = pinInput.trim();
+    if (!cleanPin) {
+      setLoginError('Please enter your PIN');
+      setShakeKey((k) => k + 1);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: userIdInput.trim(),
+          pin: cleanPin,
+        }),
+      });
+      setPinInput('');
+      await loadBootstrap();
+    } catch (err) {
+      setLoginError(err.message);
+      setShakeKey((k) => k + 1);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setUser(null);
+    setUsers([]);
+    setMessages([]);
+    setActivePeerId(null);
+    setLoginError('');
+  };
+
+  const handleSelectPeer = (peerId) => {
+    setActivePeerId(peerId);
+    setUnread((prev) => {
+      const next = { ...prev };
+      delete next[peerId];
+      return next;
+    });
+    setSidebarOpen(false);
+  };
+
+  const handleSend = async (e) => {
+    e.preventDefault();
+    const content = draft.trim();
+    if (!content || !activePeerId) return;
+    setDraft('');
+    try {
+      const { message } = await api('/api/chat/messages', {
+        method: 'POST',
+        body: JSON.stringify({ recipientId: activePeerId, content }),
+      });
+      setMessages((prev) => [...prev, message]);
+    } catch (err) {
+      setDraft(content);
+      if (err.status === 401) {
+        setUser(null);
+        setLoginError('Session expired. Please sign in again.');
+      }
+    }
+  };
+
+  if (checkingAuth) {
+    return <section className="auth-screen" />;
+  }
+
+  if (!user) {
+    return (
+      <section className="auth-screen">
+        <div className="auth-theme-corner">
+          <ThemeToggle />
+        </div>
+
+        <div className="auth-card">
+          <div className="brand">
+            <div className="brand-icon">S</div>
+            <div>
+              <h1>SendIt</h1>
+              <div className="brand-sub">Private Workspace</div>
+            </div>
+          </div>
+          <p className="auth-subtitle">
+            Sign in with the User ID and PIN provided by your administrator.
+          </p>
+
+          {loginError ? <div className="alert alert-error">{loginError}</div> : null}
+
+          <form className="auth-form" onSubmit={handleLogin} autoComplete="off">
+            <div className="field">
+              <label htmlFor="login-userid">User ID</label>
+              <div className="field-shell">
+                <input
+                  id="login-userid"
+                  className="field-shell-input mono"
+                  type={showUserId ? 'text' : 'password'}
+                  placeholder="e.g. USR-4829"
+                  value={userIdInput}
+                  onChange={(e) => {
+                    setUserIdInput(e.target.value);
+                    setLoginError('');
+                  }}
+                  required
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  className="eye-morph-btn"
+                  aria-label={showUserId ? 'Hide User ID' : 'Show User ID'}
+                  aria-pressed={showUserId}
+                  onClick={() => setShowUserId((v) => !v)}
+                >
+                  <EyeMorph slashed={showUserId} />
+                </button>
+              </div>
+            </div>
+
+            <OtpInput
+              value={pinInput}
+              onChange={(val) => {
+                setPinInput(val);
+                setLoginError('');
+              }}
+              invalid={Boolean(loginError)}
+              shakeKey={shakeKey}
+            />
+
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Signing In...' : 'Sign In'}
+            </button>
+          </form>
+
+          <p className="auth-note">
+            Invite-only workspace. Self-registration is disabled.
+            <br />
+            <Link href="/admin">Administrator Console</Link>
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  const peers = users.filter((u) => u.userId !== user.userId);
+  const activePeer = peers.find((u) => u.userId === activePeerId);
+
+  return (
+    <section className="chat-layout">
+      <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
+        <div className="sidebar-header">
+          <div className="brand" style={{ marginBottom: 0 }}>
+            <div className="brand-icon" style={{ width: 30, height: 30, fontSize: 14 }}>
+              S
+            </div>
+            <div>
+              <h1 style={{ fontSize: 16, lineHeight: 1.1 }}>SendIt</h1>
+              <div className="brand-sub">Private Workspace</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm mobile-menu-btn"
+            onClick={() => setSidebarOpen(false)}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="sidebar-scroll">
+          <div className="nav-section-title">Chats</div>
+          <div className="nav-list">
+            {peers.length === 0 ? (
+              <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
+                No other users added yet
+              </div>
+            ) : (
+              peers.map((peer) => (
+                <button
+                  key={peer.userId}
+                  type="button"
+                  className={`nav-item${activePeerId === peer.userId ? ' active' : ''}`}
+                  onClick={() => handleSelectPeer(peer.userId)}
+                >
+                  <span className="nav-item-left">
+                    <span className={`status-dot${peer.online ? ' online' : ''}`} />
+                    <span className="nav-item-label">{peer.displayName}</span>
+                  </span>
+                  {unread[peer.userId] ? (
+                    <span className="unread-badge">{unread[peer.userId]}</span>
+                  ) : null}
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="sidebar-footer">
+          <div className="me-info">
+            <div className="me-name">{user.displayName}</div>
+            <div className="me-id">{user.userId}</div>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
+            Logout
+          </button>
+        </div>
+      </aside>
+
+      <main className="chat-main">
+        <header className="chat-header">
+          <div className="chat-header-left">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm mobile-menu-btn"
+              onClick={() => setSidebarOpen(true)}
+            >
+              Menu
+            </button>
+            <div>
+              <div className="chat-title">
+                {activePeer ? activePeer.displayName : 'No chats yet'}
+              </div>
+              <div className="chat-subtitle">
+                {activePeer
+                  ? `${activePeer.userId} • ${activePeer.online ? 'Online' : 'Offline'}`
+                  : 'Wait for another user to be added'}
+              </div>
+            </div>
+          </div>
+
+          <div className="chat-header-actions">
+            <ThemeToggle />
+          </div>
+        </header>
+
+        <div className="chat-card">
+          <div className="messages-container">
+            {!activePeerId ? (
+              <div className="empty-state">No other users available to chat with yet.</div>
+            ) : messages.length === 0 ? (
+              <div className="empty-state">No messages here yet. Say hello!</div>
+            ) : (
+              messages.map((msg) => {
+                const isOwn = msg.senderId === user.userId;
+                const initials = (msg.senderName || msg.senderId || '?')
+                  .split(/\s+/)
+                  .map((p) => p[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase();
+                const timeStr = new Date(msg.createdAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                });
+
+                return (
+                  <div key={msg.id} className={`msg-row${isOwn ? ' own' : ''}`}>
+                    <div className="msg-avatar">{initials}</div>
+                    <div className="msg-bubble-wrap">
+                      <div className="msg-meta">
+                        <span className="msg-sender">{isOwn ? 'You' : msg.senderName}</span>
+                        <span className="msg-time">{timeStr}</span>
+                      </div>
+                      <div className="msg-bubble">{msg.content}</div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          <div className="typing-bar" />
+
+          <form className="composer" onSubmit={handleSend}>
+            <textarea
+              rows={1}
+              maxLength={2000}
+              disabled={!activePeerId}
+              placeholder={
+                activePeer ? `Message ${activePeer.displayName}` : 'Select a user to message...'
+              }
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSend(e);
+                }
+              }}
+            />
+            <button type="submit" className="btn btn-primary" disabled={!activePeerId}>
+              Send
+            </button>
+          </form>
+        </div>
+      </main>
+    </section>
+  );
+}
