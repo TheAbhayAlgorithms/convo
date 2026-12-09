@@ -186,7 +186,6 @@ export async function GET(request) {
               )
             : db.all(
                 `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
-                 FROM messages m
                  WHERE m.channel_id IS NULL AND m.group_id IS NULL
                    AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
                  ORDER BY m.id DESC
