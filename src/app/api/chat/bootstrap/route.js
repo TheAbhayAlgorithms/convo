@@ -61,6 +61,23 @@ export async function GET(request) {
       invitedByName: inv.invited_by_name || 'Someone',
     }));
 
+    const dmInbox = await db.all(
+      `SELECT sender_id, id FROM messages
+       WHERE recipient_id = ? AND group_id IS NULL AND channel_id IS NULL
+       ORDER BY id DESC
+       LIMIT 100`,
+      [currentUser.user_id]
+    );
+
+    const groupInbox = await db.all(
+      `SELECT m.group_id, m.id FROM messages m
+       JOIN group_members gm ON gm.group_id = m.group_id
+       WHERE gm.user_id = ? AND gm.status = 'accepted' AND m.sender_id != ?
+       ORDER BY m.id DESC
+       LIMIT 100`,
+      [currentUser.user_id, currentUser.user_id]
+    );
+
     return NextResponse.json({
       user: {
         userId: currentUser.user_id,
@@ -69,6 +86,10 @@ export async function GET(request) {
       users,
       groups,
       groupInvites,
+      recentIncoming: {
+        dms: dmInbox.map((r) => ({ senderId: r.sender_id, id: Number(r.id) })),
+        groups: groupInbox.map((r) => ({ groupId: r.group_id, id: Number(r.id) })),
+      },
     });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });

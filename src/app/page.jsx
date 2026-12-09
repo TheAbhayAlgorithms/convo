@@ -43,6 +43,7 @@ export default function HomePage() {
   // activeTarget: { type: 'dm' | 'group', id: string } | null
   const [activeTarget, setActiveTarget] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [unreadMap, setUnreadMap] = useState({});
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Create group modal state
@@ -106,6 +107,30 @@ export default function HomePage() {
     });
   }, []);
 
+  const loadReadState = useCallback((uid) => {
+    try {
+      return JSON.parse(localStorage.getItem(`sendit_read_${uid}`) || '{}');
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const markTargetRead = useCallback((uid, target, maxId) => {
+    if (!uid || !target || !maxId) return;
+    const key = `${target.type}:${target.id}`;
+    const map = loadReadState(uid);
+    if ((map[key] || 0) < maxId) {
+      map[key] = maxId;
+      localStorage.setItem(`sendit_read_${uid}`, JSON.stringify(map));
+    }
+    setUnreadMap((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, [loadReadState]);
+
   const loadBootstrap = useCallback(async () => {
     const data = await api('/api/chat/bootstrap');
     setUser(data.user);
@@ -116,6 +141,26 @@ export default function HomePage() {
     const peers = data.users.filter((u) => u.userId !== data.user.userId);
     const acceptedGroups = data.groups || [];
 
+    const readMap = loadReadState(data.user.userId);
+    const nextUnread = {};
+    const curr = activeTargetRef.current;
+
+    for (const item of data.recentIncoming?.dms || []) {
+      const key = `dm:${item.senderId}`;
+      if (curr?.type === 'dm' && curr.id === item.senderId) continue;
+      if (item.id > (readMap[key] || 0)) {
+        nextUnread[key] = (nextUnread[key] || 0) + 1;
+      }
+    }
+    for (const item of data.recentIncoming?.groups || []) {
+      const key = `group:${item.groupId}`;
+      if (curr?.type === 'group' && curr.id === item.groupId) continue;
+      if (item.id > (readMap[key] || 0)) {
+        nextUnread[key] = (nextUnread[key] || 0) + 1;
+      }
+    }
+    setUnreadMap(nextUnread);
+
     setActiveTarget((prev) => {
       if (prev?.type === 'group' && acceptedGroups.some((g) => g.id === prev.id)) return prev;
       if (prev?.type === 'dm' && peers.some((p) => p.userId === prev.id)) return prev;
@@ -124,7 +169,7 @@ export default function HomePage() {
       return null;
     });
     return data;
-  }, []);
+  }, [loadReadState]);
 
   const loadMessages = useCallback(async (target, incremental = false) => {
     if (!target) {
@@ -166,13 +211,16 @@ export default function HomePage() {
         if (fresh.length === 0) return prev;
         return [...prev, ...fresh];
       });
+      if (user?.userId) markTargetRead(user.userId, target, maxId);
       scrollToBottom();
     } else {
-      lastSyncedIdRef.current = incoming.length > 0 ? incoming[incoming.length - 1].id : 0;
+      const maxId = incoming.length > 0 ? incoming[incoming.length - 1].id : 0;
+      lastSyncedIdRef.current = maxId;
       setMessages(incoming);
+      if (user?.userId && maxId > 0) markTargetRead(user.userId, target, maxId);
       scrollToBottom();
     }
-  }, [scrollToBottom]);
+  }, [scrollToBottom, markTargetRead, user?.userId]);
 
   useEffect(() => {
     let active = true;
@@ -565,9 +613,13 @@ export default function HomePage() {
                   <span className="nav-item-left">
                     <span className="nav-item-label">{grp.name}</span>
                   </span>
-                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    {grp.memberCount}
-                  </span>
+                  {unreadMap[`group:${grp.id}`] ? (
+                    <span className="unread-badge">{unreadMap[`group:${grp.id}`]}</span>
+                  ) : (
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      {grp.memberCount}
+                    </span>
+                  )}
                 </button>
               ))
             )}
@@ -593,6 +645,9 @@ export default function HomePage() {
                     <span className={`status-dot${peer.online ? ' online' : ''}`} />
                     <span className="nav-item-label">{peer.displayName}</span>
                   </span>
+                  {unreadMap[`dm:${peer.userId}`] ? (
+                    <span className="unread-badge">{unreadMap[`dm:${peer.userId}`]}</span>
+                  ) : null}
                 </button>
               ))
             )}
@@ -683,6 +738,7 @@ export default function HomePage() {
                               src={msg.attachment.dataUrl}
                               alt={msg.attachment.name}
                               className="msg-image"
+                              onLoad={scrollToBottom}
                             />
                           </a>
                         ) : (

@@ -144,6 +144,29 @@ export function createJsonDatabase(dbPath) {
               })
               .sort((a, b) => b.created_at.localeCompare(a.created_at));
           }
+          if (sql.includes('SELECT sender_id, id FROM messages') && sql.includes('WHERE recipient_id = ?')) {
+            const [userId] = args;
+            return state.messages
+              .filter((m) => !m.channel_id && !m.group_id && m.recipient_id && eqNoCase(m.recipient_id, userId))
+              .sort((a, b) => b.id - a.id)
+              .slice(0, 100)
+              .map((m) => ({ sender_id: m.sender_id, id: m.id }));
+          }
+          if (sql.includes('SELECT m.group_id, m.id FROM messages m') && sql.includes("gm.status = 'accepted'")) {
+            const [userId, senderId] = args;
+            return state.messages
+              .filter(
+                (m) =>
+                  m.group_id &&
+                  !eqNoCase(m.sender_id, senderId) &&
+                  state.group_members.some(
+                    (gm) => eqNoCase(gm.group_id, m.group_id) && eqNoCase(gm.user_id, userId) && gm.status === 'accepted'
+                  )
+              )
+              .sort((a, b) => b.id - a.id)
+              .slice(0, 100)
+              .map((m) => ({ group_id: m.group_id, id: m.id }));
+          }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ? AND m.id > ?')) {
             const [groupId, afterId, limit] = args;
             return state.messages

@@ -687,16 +687,16 @@ body {
 }
 
 .status-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--border-strong);
   flex-shrink: 0;
 }
 
 .status-dot.online {
-  background: var(--emerald);
-  box-shadow: 0 0 0 3px var(--emerald-tint);
+  background: #10B981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
 }
 
 .unread-badge {
@@ -936,6 +936,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.messages-container > .msg-row:first-child {
+  margin-top: auto;
 }
 
 .empty-state {
