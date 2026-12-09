@@ -1,10 +1,24 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../lib/db.js';
-import { requireUserFromRequest } from '../../../../lib/auth.js';
-
-const MAX_ATTACHMENT_DATA_LEN = 3_000_000; // ~2 MB file encoded as base64 data URL
+import { createSignedAttachmentUrl, requireUserFromRequest } from '../../../../lib/auth.js';
 
 function mapMessageRow(r) {
+  let attachment = null;
+  if (r.attachment_id) {
+    attachment = {
+      id: r.attachment_id,
+      name: r.attachment_name || 'file',
+      mimeType: r.attachment_type || 'application/octet-stream',
+      dataUrl: createSignedAttachmentUrl(r.attachment_id),
+    };
+  } else if (r.attachment_data) {
+    attachment = {
+      name: r.attachment_name || 'file',
+      mimeType: r.attachment_type || 'application/octet-stream',
+      dataUrl: r.attachment_data,
+    };
+  }
+
   return {
     id: r.id,
     senderId: r.sender_id,
@@ -12,13 +26,7 @@ function mapMessageRow(r) {
     groupId: r.group_id || null,
     recipientId: r.recipient_id || null,
     content: r.content,
-    attachment: r.attachment_data
-      ? {
-          name: r.attachment_name || 'file',
-          mimeType: r.attachment_type || 'application/octet-stream',
-          dataUrl: r.attachment_data,
-        }
-      : null,
+    attachment,
     createdAt: r.created_at,
   };
 }
@@ -77,7 +85,7 @@ export async function GET(request) {
       if (afterId > 0) {
         rows = await db.all(
           `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                  m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                  m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
            FROM messages m
            JOIN users u ON u.user_id = m.sender_id
            WHERE m.group_id = ? AND m.id > ?
@@ -90,7 +98,7 @@ export async function GET(request) {
 
       rows = await db.all(
         `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
          FROM messages m
          JOIN users u ON u.user_id = m.sender_id
          WHERE m.group_id = ?
@@ -119,7 +127,7 @@ export async function GET(request) {
       if (afterId > 0) {
         rows = await db.all(
           `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                  m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                  m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
            FROM messages m
            JOIN users u ON u.user_id = m.sender_id
            WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id > ?
@@ -133,7 +141,7 @@ export async function GET(request) {
 
       rows = await db.all(
         `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
-                m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+                m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
          FROM messages m
          JOIN users u ON u.user_id = m.sender_id
          WHERE m.channel_id IS NULL AND m.group_id IS NULL
@@ -160,21 +168,23 @@ export async function POST(request) {
 
     const body = await request.json().catch(() => ({}));
     const content = typeof body?.content === 'string' ? body.content.trim() : '';
-    const rawAtt = body?.attachment;
+    const attachmentId = typeof body?.attachmentId === 'string' ? body.attachmentId.trim() : '';
+
     let attName = null;
     let attType = null;
-    let attData = null;
-
-    if (rawAtt && typeof rawAtt === 'object') {
-      attName = typeof rawAtt.name === 'string' ? rawAtt.name.trim().slice(0, 120) : 'file';
-      attType = typeof rawAtt.mimeType === 'string' ? rawAtt.mimeType.trim().slice(0, 100) : 'application/octet-stream';
-      attData = typeof rawAtt.dataUrl === 'string' ? rawAtt.dataUrl : '';
-      if (!attData.startsWith('data:') || attData.length > MAX_ATTACHMENT_DATA_LEN) {
-        return NextResponse.json({ error: 'Attachment is invalid or exceeds 2 MB limit' }, { status: 400 });
+    if (attachmentId) {
+      const att = await db.get(
+        'SELECT id, file_name, mime_type, size_bytes, conversation_key FROM attachments WHERE id = ?',
+        [attachmentId]
+      );
+      if (!att) {
+        return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
       }
+      attName = att.file_name;
+      attType = att.mime_type;
     }
 
-    if ((!content && !attData) || content.length > 2000) {
+    if ((!content && !attachmentId) || content.length > 2000) {
       return NextResponse.json({ error: 'Provide a message or attachment (max 2000 chars)' }, { status: 400 });
     }
 
@@ -197,8 +207,8 @@ export async function POST(request) {
       }
 
       const result = await db.run(
-        'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)',
-        [currentUser.user_id, groupId, content, attName, attType, attData, createdAt]
+        'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)',
+        [currentUser.user_id, groupId, content, attachmentId || null, attName, attType, createdAt]
       );
 
       return NextResponse.json(
@@ -210,9 +220,9 @@ export async function POST(request) {
             group_id: groupId,
             recipient_id: null,
             content,
+            attachment_id: attachmentId || null,
             attachment_name: attName,
             attachment_type: attType,
-            attachment_data: attData,
             created_at: createdAt,
           }),
         },
@@ -226,8 +236,8 @@ export async function POST(request) {
     }
 
     const result = await db.run(
-      'INSERT INTO messages (sender_id, channel_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)',
-      [currentUser.user_id, peer.user_id, content, attName, attType, attData, createdAt]
+      'INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at) VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?)',
+      [currentUser.user_id, peer.user_id, content, attachmentId || null, attName, attType, createdAt]
     );
 
     return NextResponse.json(
@@ -239,9 +249,9 @@ export async function POST(request) {
           group_id: null,
           recipient_id: peer.user_id,
           content,
+          attachment_id: attachmentId || null,
           attachment_name: attName,
           attachment_type: attType,
-          attachment_data: attData,
           created_at: createdAt,
         }),
       },

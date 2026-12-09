@@ -23,6 +23,7 @@ export function createJsonDatabase(dbPath) {
     group_members: [],
     conversation_reads: [],
     typing_status: [],
+    attachments: [],
     messages: [],
     nextMessageId: 1,
   };
@@ -93,6 +94,12 @@ export function createJsonDatabase(dbPath) {
             return (state.typing_status || []).find(
               (t) => eqNoCase(t.conversation_key, args[0]) && eqNoCase(t.user_id, args[1])
             );
+          }
+          if (sql.startsWith('SELECT id, uploader_id, conversation_key, file_name, mime_type, size_bytes, data_base64 FROM attachments WHERE id = ?')) {
+            return (state.attachments || []).find((a) => eqNoCase(a.id, args[0]));
+          }
+          if (sql.startsWith('SELECT id, file_name, mime_type, size_bytes, conversation_key FROM attachments WHERE id = ?')) {
+            return (state.attachments || []).find((a) => eqNoCase(a.id, args[0]));
           }
           return undefined;
         },
@@ -455,6 +462,41 @@ export function createJsonDatabase(dbPath) {
             if (member) member.status = status;
             persist();
             return { changes: member ? 1 : 0 };
+          }
+          if (sql.startsWith('INSERT INTO attachments')) {
+            const [id, uploader_id, conversation_key, file_name, mime_type, size_bytes, data_base64, created_at] = args;
+            state.attachments = state.attachments || [];
+            state.attachments.push({
+              id,
+              uploader_id,
+              conversation_key,
+              file_name,
+              mime_type,
+              size_bytes,
+              data_base64,
+              created_at,
+            });
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at)')) {
+            const [sender_id, group_id, recipient_id, content, attachment_id, attachment_name, attachment_type, created_at] = args;
+            const id = state.nextMessageId++;
+            state.messages.push({
+              id,
+              sender_id,
+              channel_id: null,
+              group_id,
+              recipient_id,
+              content,
+              attachment_id,
+              attachment_name,
+              attachment_type,
+              attachment_data: null,
+              created_at,
+            });
+            persist();
+            return { lastInsertRowid: id };
           }
           if (sql.startsWith('INSERT INTO messages (sender_id, channel_id, group_id, recipient_id, content, attachment_name, attachment_type, attachment_data, created_at) VALUES (?, NULL, ?, NULL, ?, ?, ?, ?, ?)')) {
             const [sender_id, group_id, content, attachment_name, attachment_type, attachment_data, created_at] = args;
