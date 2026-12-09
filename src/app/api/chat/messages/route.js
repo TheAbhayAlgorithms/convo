@@ -34,6 +34,7 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const dmWith = (searchParams.get('dmWith') || '').trim();
     const groupId = (searchParams.get('groupId') || '').trim();
+    const afterId = Math.max(0, Number.parseInt(searchParams.get('afterId') || '0', 10) || 0);
     const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get('limit') || '50', 10) || 50));
 
     if (!dmWith && !groupId) {
@@ -50,6 +51,20 @@ export async function GET(request) {
         return NextResponse.json({ error: 'You are not a member of this group' }, { status: 403 });
       }
 
+      if (afterId > 0) {
+        rows = await db.all(
+          `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                  m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+           FROM messages m
+           JOIN users u ON u.user_id = m.sender_id
+           WHERE m.group_id = ? AND m.id > ?
+           ORDER BY m.id ASC
+           LIMIT ?`,
+          [groupId, afterId, limit]
+        );
+        return NextResponse.json({ messages: rows.map(mapMessageRow) });
+      }
+
       rows = await db.all(
         `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
                 m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
@@ -64,6 +79,21 @@ export async function GET(request) {
       const peer = await db.get('SELECT user_id FROM users WHERE user_id = ?', [dmWith]);
       if (!peer) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      }
+
+      if (afterId > 0) {
+        rows = await db.all(
+          `SELECT m.id, m.sender_id, u.display_name AS sender_name, m.group_id, m.recipient_id,
+                  m.content, m.attachment_name, m.attachment_type, m.attachment_data, m.created_at
+           FROM messages m
+           JOIN users u ON u.user_id = m.sender_id
+           WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id > ?
+             AND ((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))
+           ORDER BY m.id ASC
+           LIMIT ?`,
+          [afterId, currentUser.user_id, peer.user_id, peer.user_id, currentUser.user_id, limit]
+        );
+        return NextResponse.json({ messages: rows.map(mapMessageRow) });
       }
 
       rows = await db.all(

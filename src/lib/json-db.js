@@ -144,11 +144,40 @@ export function createJsonDatabase(dbPath) {
               })
               .sort((a, b) => b.created_at.localeCompare(a.created_at));
           }
+          if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ? AND m.id > ?')) {
+            const [groupId, afterId, limit] = args;
+            return state.messages
+              .filter((m) => m.group_id && eqNoCase(m.group_id, groupId) && m.id > afterId)
+              .sort((a, b) => a.id - b.id)
+              .slice(0, limit)
+              .map((m) => {
+                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
+                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
+              });
+          }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ?')) {
             const [groupId, limit] = args;
             return state.messages
               .filter((m) => m.group_id && eqNoCase(m.group_id, groupId))
               .sort((a, b) => b.id - a.id)
+              .slice(0, limit)
+              .map((m) => {
+                const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));
+                return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
+              });
+          }
+          if (sql.includes('FROM messages m') && sql.includes('WHERE m.channel_id IS NULL AND m.group_id IS NULL AND m.id > ?')) {
+            const [afterId, u1, u2, , , limit] = args;
+            return state.messages
+              .filter(
+                (m) =>
+                  !m.channel_id &&
+                  !m.group_id &&
+                  m.id > afterId &&
+                  ((eqNoCase(m.sender_id, u1) && eqNoCase(m.recipient_id, u2)) ||
+                    (eqNoCase(m.sender_id, u2) && eqNoCase(m.recipient_id, u1)))
+              )
+              .sort((a, b) => a.id - b.id)
               .slice(0, limit)
               .map((m) => {
                 const sender = state.users.find((u) => eqNoCase(u.user_id, m.sender_id));

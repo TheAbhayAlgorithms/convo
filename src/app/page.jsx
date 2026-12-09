@@ -67,8 +67,18 @@ export default function HomePage() {
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const composerRef = useRef(null);
-  const messagesEndRef = useRef(null);
-  const lastMsgCountRef = useRef(0);
+  const messagesContainerRef = useRef(null);
+  const activeTargetRef = useRef(null);
+  const lastSyncedIdRef = useRef(0);
+  const pollInFlightRef = useRef(false);
+
+  const scrollToBottom = useCallback(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    requestAnimationFrame(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+  }, []);
 
   const loadBootstrap = useCallback(async () => {
     const data = await api('/api/chat/bootstrap');
@@ -90,18 +100,53 @@ export default function HomePage() {
     return data;
   }, []);
 
-  const loadMessages = useCallback(async (target) => {
+  const loadMessages = useCallback(async (target, incremental = false) => {
     if (!target) {
       setMessages([]);
+      lastSyncedIdRef.current = 0;
       return;
     }
-    const query =
+
+    const baseQuery =
       target.type === 'group'
         ? `groupId=${encodeURIComponent(target.id)}`
         : `dmWith=${encodeURIComponent(target.id)}`;
-    const data = await api(`/api/chat/messages?${query}&limit=80`);
-    setMessages(data.messages);
-  }, []);
+
+    const afterId = incremental ? lastSyncedIdRef.current : 0;
+    const url =
+      afterId > 0
+        ? `/api/chat/messages?${baseQuery}&afterId=${afterId}&limit=80`
+        : `/api/chat/messages?${baseQuery}&limit=80`;
+
+    const data = await api(url);
+
+    // Ignore stale response if user switched chats while request was in flight
+    if (
+      activeTargetRef.current?.type !== target.type ||
+      activeTargetRef.current?.id !== target.id
+    ) {
+      return;
+    }
+
+    const incoming = data.messages || [];
+    if (afterId > 0) {
+      if (incoming.length === 0) return;
+      const maxId = incoming[incoming.length - 1].id;
+      if (maxId > lastSyncedIdRef.current) lastSyncedIdRef.current = maxId;
+
+      setMessages((prev) => {
+        const seen = new Set(prev.filter((m) => typeof m.id === 'number').map((m) => m.id));
+        const fresh = incoming.filter((m) => !seen.has(m.id));
+        if (fresh.length === 0) return prev;
+        return [...prev, ...fresh];
+      });
+      scrollToBottom();
+    } else {
+      lastSyncedIdRef.current = incoming.length > 0 ? incoming[incoming.length - 1].id : 0;
+      setMessages(incoming);
+      scrollToBottom();
+    }
+  }, [scrollToBottom]);
 
   useEffect(() => {
     let active = true;
@@ -120,38 +165,41 @@ export default function HomePage() {
   }, [loadBootstrap]);
 
   useEffect(() => {
+    activeTargetRef.current = activeTarget;
+    lastSyncedIdRef.current = 0;
     if (!user || !activeTarget) {
       setMessages([]);
       return;
     }
-    loadMessages(activeTarget).catch(() => {});
+    loadMessages(activeTarget, false).catch(() => {});
   }, [user, activeTarget, loadMessages]);
 
-  // Live polling for messages, groups, invites & online presence
+  // Fast incremental message sync (1.2s) + presence/groups refresh (6s) without overlapping
   useEffect(() => {
     if (!user) return;
+    let tick = 0;
     const timer = setInterval(async () => {
+      if (pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      tick += 1;
       try {
-        await loadBootstrap();
-        if (activeTarget) {
-          await loadMessages(activeTarget);
+        if (activeTargetRef.current) {
+          await loadMessages(activeTargetRef.current, true);
+        }
+        if (tick % 5 === 0) {
+          await loadBootstrap();
         }
       } catch (err) {
         if (err.status === 401) {
           setUser(null);
           setLoginError('Your session ended. Please sign in again.');
         }
+      } finally {
+        pollInFlightRef.current = false;
       }
-    }, 2500);
+    }, 1200);
     return () => clearInterval(timer);
-  }, [user, activeTarget, loadBootstrap, loadMessages]);
-
-  useEffect(() => {
-    if (messages.length !== lastMsgCountRef.current) {
-      lastMsgCountRef.current = messages.length;
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [messages]);
+  }, [user, loadBootstrap, loadMessages]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -249,20 +297,40 @@ export default function HomePage() {
 
   const sendContent = async (text, attachment = null) => {
     const content = (text || '').trim();
-    if ((!content && !attachment) || !activeTarget) return;
+    if ((!content && !attachment) || !activeTarget || !user) return;
+    const targetSnapshot = activeTarget;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg = {
+      id: tempId,
+      senderId: user.userId,
+      senderName: user.displayName,
+      groupId: targetSnapshot.type === 'group' ? targetSnapshot.id : null,
+      recipientId: targetSnapshot.type === 'dm' ? targetSnapshot.id : null,
+      content,
+      attachment,
+      createdAt: new Date().toISOString(),
+    };
+
     setEmojiOpen(false);
     setAttachError('');
+    setMessages((prev) => [...prev, optimisticMsg]);
+    scrollToBottom();
+
     try {
       const payload =
-        activeTarget.type === 'group'
-          ? { groupId: activeTarget.id, content, attachment }
-          : { recipientId: activeTarget.id, content, attachment };
+        targetSnapshot.type === 'group'
+          ? { groupId: targetSnapshot.id, content, attachment }
+          : { recipientId: targetSnapshot.id, content, attachment };
       const { message } = await api('/api/chat/messages', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      setMessages((prev) => [...prev, message]);
+      if (message.id > lastSyncedIdRef.current) {
+        lastSyncedIdRef.current = message.id;
+      }
+      setMessages((prev) => prev.map((m) => (m.id === tempId ? message : m)));
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       if (err.status === 401) {
         setUser(null);
         setLoginError('Session expired. Please sign in again.');
@@ -557,7 +625,7 @@ export default function HomePage() {
         </header>
 
         <div className="chat-card">
-          <div className="messages-container">
+          <div ref={messagesContainerRef} className="messages-container">
             {!activeTarget ? (
               <div className="empty-state">No groups or users available to chat with yet.</div>
             ) : messages.length === 0 ? null : (
@@ -615,7 +683,6 @@ export default function HomePage() {
                 );
               })
             )}
-            <div ref={messagesEndRef} />
           </div>
 
           {activeTarget && messages.length === 0 ? (
