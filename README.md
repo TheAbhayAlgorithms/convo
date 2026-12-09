@@ -1,4 +1,4 @@
-# SendIt
+# 404null
 
 An invite-only, login-only private 1-on-1 chat and groups application built with **Next.js 16**, **React 19**, and **PostgreSQL / Supabase**. Only users explicitly added by an administrator can sign in using a unique **User ID** and **PIN / Access Code**—there is no self-registration or "Create Account" flow.
 
@@ -132,8 +132,8 @@ Run these idempotent SQL migrations in order in your **Supabase SQL Editor** (no
 ```bash
 git add .
 git commit -m "Release v1.0.0"
-git tag -a v1.0.0 -m "SendIt v1.0.0"
+git tag -a v1.0.0 -m "404null v1.0.0"
 git push origin main --follow-tags
 ```
 
-Then on GitHub, go to **Releases → Draft a new release**, choose tag `v1.0.0`, enter title `SendIt v1.0.0`, and click **Publish release** (or run `gh release create v1.0.0 --generate-notes`).
+Then on GitHub, go to **Releases → Draft a new release**, choose tag `v1.0.0`, enter title `404null v1.0.0`, and click **Publish release** (or run `gh release create v1.0.0 --generate-notes`).

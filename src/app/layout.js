@@ -9,7 +9,7 @@ const sourceSerif = Source_Serif_4({
 });
 
 export const metadata = {
-  title: 'SendIt — Private chat and groups',
+  title: '404null — Private chat and groups',
   description: 'Invite-only private chat and groups',
   manifest: '/manifest.webmanifest',
   icons: {
@@ -18,7 +18,7 @@ export const metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: 'SendIt',
+    title: '404null',
     statusBarStyle: 'black-translucent',
   },
 };
