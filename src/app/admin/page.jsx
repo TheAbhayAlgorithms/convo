@@ -323,6 +323,7 @@ export default function AdminPage() {
               <tr>
                 <th>User ID</th>
                 <th>Name</th>
+                <th>PIN</th>
                 <th>Status</th>
                 <th>Presence</th>
                 <th>Last Seen</th>
@@ -332,7 +333,7 @@ export default function AdminPage() {
             <tbody>
               {users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ color: 'var(--text-muted)', textAlign: 'center' }}>
+                  <td colSpan={7} style={{ color: 'var(--text-muted)', textAlign: 'center' }}>
                     No users added yet.
                   </td>
                 </tr>
@@ -341,6 +342,7 @@ export default function AdminPage() {
                   <tr key={u.userId}>
                     <td className="mono">{u.userId}</td>
                     <td>{u.displayName}</td>
+                    <td className="mono">{u.pin || '—'}</td>
                     <td>
                       <span className={`badge ${u.isActive ? 'badge-active' : 'badge-disabled'}`}>
                         {u.isActive ? 'Active' : 'Disabled'}

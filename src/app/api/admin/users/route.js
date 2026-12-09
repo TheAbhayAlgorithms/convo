@@ -20,12 +20,13 @@ export async function GET(request) {
     }
 
     const rows = await db.all(
-      'SELECT user_id, display_name, is_active, created_at, last_seen_at FROM users ORDER BY created_at DESC'
+      'SELECT user_id, display_name, pin_code, is_active, created_at, last_seen_at FROM users ORDER BY created_at DESC'
     );
 
     const users = rows.map((u) => ({
       userId: u.user_id,
       displayName: u.display_name,
+      pin: u.pin_code || null,
       isActive: Boolean(u.is_active),
       createdAt: u.created_at,
       lastSeenAt: u.last_seen_at,
@@ -83,8 +84,8 @@ export async function POST(request) {
     const createdAt = new Date().toISOString();
 
     await db.run(
-      'INSERT INTO users (user_id, display_name, pin_hash, pin_salt, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
-      [userId, displayName, hash, salt, createdAt]
+      'INSERT INTO users (user_id, display_name, pin_hash, pin_salt, pin_code, is_active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)',
+      [userId, displayName, hash, salt, pin, createdAt]
     );
 
     return NextResponse.json(
@@ -92,6 +93,7 @@ export async function POST(request) {
         user: {
           userId,
           displayName,
+          pin,
           isActive: true,
           createdAt,
           lastSeenAt: null,

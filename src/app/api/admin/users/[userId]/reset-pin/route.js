@@ -32,7 +32,12 @@ export async function POST(request, context) {
     }
 
     const { salt, hash } = hashPin(pin);
-    await db.run('UPDATE users SET pin_hash = ?, pin_salt = ? WHERE user_id = ?', [hash, salt, user.user_id]);
+    await db.run('UPDATE users SET pin_hash = ?, pin_salt = ?, pin_code = ? WHERE user_id = ?', [
+      hash,
+      salt,
+      pin,
+      user.user_id,
+    ]);
     await deleteUserSessions(db, user.user_id);
 
     return NextResponse.json({

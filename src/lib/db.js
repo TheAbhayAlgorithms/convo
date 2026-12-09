@@ -48,10 +48,13 @@ function createPostgresAdapter(connectionString) {
             display_name TEXT NOT NULL,
             pin_hash TEXT NOT NULL,
             pin_salt TEXT NOT NULL,
+            pin_code TEXT,
             is_active INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
             last_seen_at TEXT
           );
+
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_code TEXT;
 
           CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY,
@@ -163,6 +166,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       display_name TEXT NOT NULL,
       pin_hash TEXT NOT NULL,
       pin_salt TEXT NOT NULL,
+      pin_code TEXT,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       last_seen_at TEXT
@@ -200,6 +204,11 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(sender_id, recipient_id, id);
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   `);
+
+  const userCols = db.prepare('PRAGMA table_info(users)').all();
+  if (!userCols.some((c) => c.name === 'pin_code')) {
+    db.exec('ALTER TABLE users ADD COLUMN pin_code TEXT;');
+  }
 
   return wrapSyncDatabase(db, 'sqlite');
 }

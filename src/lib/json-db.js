@@ -76,7 +76,8 @@ export function createJsonDatabase(dbPath) {
         },
 
         all(...args) {
-          if (sql.startsWith('SELECT user_id, display_name, is_active, created_at, last_seen_at FROM users')) {
+          if (sql.startsWith('SELECT user_id, display_name, pin_code, is_active, created_at, last_seen_at FROM users') ||
+              sql.startsWith('SELECT user_id, display_name, is_active, created_at, last_seen_at FROM users')) {
             return [...state.users].sort((a, b) => b.created_at.localeCompare(a.created_at));
           }
           if (sql.startsWith('SELECT user_id, display_name, last_seen_at FROM users WHERE is_active = 1')) {
@@ -136,14 +137,16 @@ export function createJsonDatabase(dbPath) {
             return { changes: 1 };
           }
           if (sql.startsWith('INSERT INTO users')) {
-            const [user_id, display_name, pin_hash, pin_salt, created_at] = args;
+            const [user_id, display_name, pin_hash, pin_salt, pin_code_or_created, maybe_created] = args;
+            const hasPinCode = args.length >= 6;
             state.users.push({
               user_id,
               display_name,
               pin_hash,
               pin_salt,
+              pin_code: hasPinCode ? pin_code_or_created : null,
               is_active: 1,
-              created_at,
+              created_at: hasPinCode ? maybe_created : pin_code_or_created,
               last_seen_at: null,
             });
             persist();
@@ -160,6 +163,16 @@ export function createJsonDatabase(dbPath) {
             if (user) {
               user.display_name = args[0];
               user.is_active = args[1];
+            }
+            persist();
+            return { changes: user ? 1 : 0 };
+          }
+          if (sql.startsWith('UPDATE users SET pin_hash = ?, pin_salt = ?, pin_code = ? WHERE user_id = ?')) {
+            const user = state.users.find((u) => eqNoCase(u.user_id, args[3]));
+            if (user) {
+              user.pin_hash = args[0];
+              user.pin_salt = args[1];
+              user.pin_code = args[2];
             }
             persist();
             return { changes: user ? 1 : 0 };
