@@ -1117,9 +1117,12 @@ export default function HomePage() {
               type="button"
               className="btn btn-secondary btn-sm mobile-menu-btn"
               onClick={handleMobileBack}
-              aria-label="Back to users"
+              aria-label="Back to chats"
+              title="Back"
             >
-              ← Users
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
             </button>
             {activeGroup || activePeer ? (
               <button
@@ -1239,7 +1242,9 @@ export default function HomePage() {
               <div className="empty-state">No groups or users available to chat with yet.</div>
             ) : messages.length === 0 ? null : (
               messages.map((msg) => {
-                const isOwn = msg.senderId === user.userId;
+                const isOwn =
+                  String(msg.senderId || '').toLowerCase() ===
+                  String(user.userId || '').toLowerCase();
                 const initials = (msg.senderName || msg.senderId || '?')
                   .split(/\s+/)
                   .map((p) => p[0])

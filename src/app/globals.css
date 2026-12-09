@@ -1481,15 +1481,20 @@ body {
 }
 
 @media (max-width: 767px) {
-  .notif-label-text {
+  .notif-label-text,
+  .theme-label {
     display: none;
   }
 
-  .notif-btn {
+  .notif-btn,
+  .chat-header .theme-toggle {
     min-width: 44px;
     min-height: 44px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     border-radius: 50%;
+    justify-content: center;
   }
 }
 
