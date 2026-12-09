@@ -355,7 +355,7 @@ export default function HomePage() {
       }
       scrollToBottom();
     }
-  }, [scrollToBottom, markTargetRead, user?.userId]);
+  }, [scrollToBottom, markTargetRead, fireNotification, user?.userId]);
 
   useEffect(() => {
     let active = true;
