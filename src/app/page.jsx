@@ -1799,7 +1799,9 @@ export default function HomePage() {
                     }`}
                     onClick={() => handleSelectTarget('group', grp.id)}
                   >
-                    <Avatar name={grp.name} className="nav-avatar" />
+                    <span className="nav-avatar-wrap">
+                      <Avatar name={grp.name} className="nav-avatar" />
+                    </span>
                     <div className="nav-item-body">
                       <div className="nav-item-top">
                         <span className="nav-item-label">{grp.name}</span>
@@ -1807,7 +1809,9 @@ export default function HomePage() {
                       </div>
                       <div className="nav-item-bottom">
                         <span className="nav-item-preview">{preview || 'No messages yet'}</span>
-                        {count > 0 ? <span className="unread-badge">{count}</span> : null}
+                        {count > 0 ? (
+                          <span className="unread-badge">{count > 99 ? '99+' : count}</span>
+                        ) : null}
                       </div>
                     </div>
                   </button>
@@ -1842,7 +1846,10 @@ export default function HomePage() {
                         src={peer.avatarUrl}
                         className="nav-avatar"
                       />
-                      {peer.online ? <span className="avatar-online-dot" aria-label="Online" /> : null}
+                      <span
+                        className={`avatar-online-dot${peer.online ? ' online' : ''}`}
+                        aria-label={peer.online ? 'Online' : 'Offline'}
+                      />
                     </span>
                     <div className="nav-item-body">
                       <div className="nav-item-top">
@@ -1851,7 +1858,9 @@ export default function HomePage() {
                       </div>
                       <div className="nav-item-bottom">
                         <span className="nav-item-preview">{preview || 'No messages yet'}</span>
-                        {count > 0 ? <span className="unread-badge">{count}</span> : null}
+                        {count > 0 ? (
+                          <span className="unread-badge">{count > 99 ? '99+' : count}</span>
+                        ) : null}
                       </div>
                     </div>
                   </button>
