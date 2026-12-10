@@ -1649,22 +1649,21 @@ export default function HomePage() {
               <BrandLogo variant="stacked" markSize={44} />
             </div>
 
-            <div className="auth-card-head">
+            <div className="auth-card-head auth-card-head-centered">
               <h1>Welcome back</h1>
-              <p>Sign in with your User ID and 6-digit PIN.</p>
             </div>
 
             {loginError ? <div className="alert alert-error">{loginError}</div> : null}
 
             <form className="auth-form" onSubmit={handleLogin} autoComplete="off">
               <div className="field">
-                <label htmlFor="login-userid">User ID</label>
                 <input
                   id="login-userid"
                   className="auth-pill-input"
                   type="text"
                   autoComplete="username"
-                  placeholder="User ID (e.g. USR-4829)"
+                  aria-label="User ID"
+                  placeholder="USR-1234"
                   autoCapitalize="characters"
                   spellCheck={false}
                   value={userIdInput}
@@ -1679,6 +1678,8 @@ export default function HomePage() {
 
               <OtpInput
                 value={pinInput}
+                label=""
+                description=""
                 onChange={(val) => {
                   setPinInput(val);
                   setLoginError('');
@@ -1687,14 +1688,36 @@ export default function HomePage() {
                 shakeKey={shakeKey}
               />
 
-              <button type="submit" className="btn btn-primary auth-submit-btn" disabled={submitting}>
-                <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
-                {!submitting ? (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 12h14" />
-                    <path d="m12 5 7 7-7 7" />
+              <button
+                type="submit"
+                className="btn btn-primary auth-submit-btn"
+                aria-label={submitting ? 'Signing in' : 'Sign in'}
+                title={submitting ? 'Signing in...' : 'Sign in'}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <span className="auth-submit-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                ) : (
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                    <polyline points="10 17 15 12 10 7" />
+                    <line x1="15" y1="12" x2="3" y2="12" />
                   </svg>
-                ) : null}
+                )}
               </button>
             </form>
 

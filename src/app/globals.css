@@ -1497,6 +1497,28 @@ select:focus-visible,
   margin-bottom: 20px;
 }
 
+.auth-card-head-centered {
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.auth-submit-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.auth-submit-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: typingBounce 1s infinite ease-in-out;
+}
+
+.auth-submit-dots span:nth-child(2) { animation-delay: 0.15s; }
+.auth-submit-dots span:nth-child(3) { animation-delay: 0.3s; }
+
 .auth-card-head h1 {
   font-size: 22px;
   font-weight: 800;

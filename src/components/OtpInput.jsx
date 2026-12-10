@@ -131,22 +131,24 @@ export function OtpInput({
 
   return (
     <div className="field">
-      <div className="otp-label-row">
-        <label>{label}</label>
-        <button
-          type="button"
-          className="otp-toggle-btn"
-          onClick={() => setShowPin((v) => !v)}
-        >
-          {showPin ? 'Hide' : 'Show'}
-        </button>
-      </div>
+      {label ? (
+        <div className="otp-label-row">
+          <label>{label}</label>
+          <button
+            type="button"
+            className="otp-toggle-btn"
+            onClick={() => setShowPin((v) => !v)}
+          >
+            {showPin ? 'Hide' : 'Show'}
+          </button>
+        </div>
+      ) : null}
 
       <div
         ref={groupRef}
         className={`otp-inputs${shaking ? ' shake' : ''}`}
         role="group"
-        aria-label={label}
+        aria-label={label || '6-digit PIN'}
         data-invalid={invalid ? 'true' : undefined}
       >
         {values.map((ch, index) => (
