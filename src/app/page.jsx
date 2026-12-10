@@ -2,7 +2,6 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { EyeMorph } from '../components/EyeMorph.jsx';
 import { BrandLogo } from '../components/BrandLogo.jsx';
 import { Avatar } from '../components/Avatar.jsx';
 import { AvatarCropModal } from '../components/AvatarCropModal.jsx';
@@ -177,7 +176,6 @@ export default function HomePage() {
 
   // Login form state
   const [userIdInput, setUserIdInput] = useState('');
-  const [showUserId, setShowUserId] = useState(true);
   const [pinInput, setPinInput] = useState('');
   const [loginError, setLoginError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
@@ -1716,32 +1714,22 @@ export default function HomePage() {
             <form className="auth-form" onSubmit={handleLogin} autoComplete="off">
               <div className="field">
                 <label htmlFor="login-userid">User ID</label>
-                <div className="field-shell">
-                  <input
-                    id="login-userid"
-                    className="field-shell-input mono"
-                    type={showUserId ? 'text' : 'password'}
-                    placeholder="USR-4829"
-                    autoCapitalize="characters"
-                    spellCheck={false}
-                    value={userIdInput}
-                    onChange={(e) => {
-                      setUserIdInput(e.target.value);
-                      setLoginError('');
-                    }}
-                    required
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    className="eye-morph-btn"
-                    aria-label={showUserId ? 'Hide User ID' : 'Show User ID'}
-                    aria-pressed={showUserId}
-                    onClick={() => setShowUserId((v) => !v)}
-                  >
-                    <EyeMorph slashed={showUserId} />
-                  </button>
-                </div>
+                <input
+                  id="login-userid"
+                  className="auth-pill-input"
+                  type="text"
+                  autoComplete="username"
+                  placeholder="User ID (e.g. USR-4829)"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  value={userIdInput}
+                  onChange={(e) => {
+                    setUserIdInput(e.target.value);
+                    setLoginError('');
+                  }}
+                  required
+                  autoFocus
+                />
               </div>
 
               <OtpInput

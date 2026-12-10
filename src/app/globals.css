@@ -1221,6 +1221,33 @@ select:focus-visible,
   color: var(--text-muted);
 }
 
+.auth-pill-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14.5px;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.auth-pill-input::placeholder {
+  color: var(--text-dim);
+}
+
+.auth-pill-input:focus {
+  outline: none;
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 2px var(--accent-2);
+}
+
+[data-theme="light"] .auth-pill-input {
+  background: #F3F3F1;
+}
+
 .auth-submit-btn {
   height: 46px;
   border-radius: 12px;
