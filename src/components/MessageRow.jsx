@@ -122,7 +122,11 @@ export const MessageRow = memo(function MessageRow({
           <div className="msg-meta">
             <span
               className="msg-sender"
-              style={!isOwn ? { color: userColors.name } : undefined}
+              style={
+                !isOwn
+                  ? { '--sender-dark': userColors.name, '--sender-light': userColors.bg }
+                  : undefined
+              }
             >
               {isOwn ? 'You' : msg.senderName}
             </span>
