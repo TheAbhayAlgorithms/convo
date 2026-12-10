@@ -1,5 +1,11 @@
-const CACHE_NAME = 'convo-static-v3';
-const STATIC_ASSETS = ['/logo.png?v=2', '/manifest.webmanifest'];
+const CACHE_NAME = 'convo-static-v4';
+const STATIC_ASSETS = [
+  '/icon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/notification-badge.png',
+  '/manifest.webmanifest',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -29,6 +35,15 @@ self.addEventListener('fetch', (event) => {
 
   const isStaticAsset =
     url.pathname.startsWith('/_next/static/') ||
+    url.pathname.startsWith('/brand/') ||
+    url.pathname === '/icon.svg' ||
+    url.pathname === '/favicon.ico' ||
+    url.pathname === '/apple-touch-icon.png' ||
+    url.pathname === '/icon-192.png' ||
+    url.pathname === '/icon-512.png' ||
+    url.pathname === '/icon-maskable-512.png' ||
+    url.pathname === '/notification-badge.png' ||
+    url.pathname === '/og-image.png' ||
     url.pathname === '/logo.png' ||
     url.pathname === '/manifest.webmanifest';
 

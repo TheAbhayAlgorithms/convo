@@ -14,8 +14,11 @@ export const metadata = {
   description: 'Invite-only private chat and groups',
   manifest: '/manifest.webmanifest',
   icons: {
-    icon: '/logo.png?v=2',
-    apple: '/logo.png?v=2',
+    icon: [
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icon.svg', type: 'image/svg+xml' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   appleWebApp: {
     capable: true,
@@ -28,11 +31,20 @@ export const metadata = {
     url: 'https://openconvo-chat.vercel.app',
     siteName: 'Convo',
     type: 'website',
+    images: [
+      {
+        url: '/og-image.png',
+        width: 1200,
+        height: 630,
+        alt: 'Convo — Private chat and groups',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Convo — Private chat and groups',
     description: 'Invite-only private chat and groups',
+    images: ['/og-image.png'],
   },
 };
 

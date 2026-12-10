@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { EyeMorph } from '../../components/EyeMorph.jsx';
+import { BrandLogo } from '../../components/BrandLogo.jsx';
 import { ThemeToggle } from '../../components/ThemeToggle.jsx';
 
 async function api(url, options = {}) {
@@ -150,15 +151,9 @@ export default function AdminPage() {
         </div>
 
         <div className="auth-card">
-          <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 12, gap: 10 }}>
-            <img
-              src="/logo.png?v=2"
-              alt="Convo logo"
-              width={52}
-              height={52}
-              style={{ objectFit: 'contain' }}
-            />
-            <h1>Convo Admin</h1>
+          <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 14, gap: 10 }}>
+            <BrandLogo variant="stacked" markSize={46} />
+            <span className="brand-role-pill">Admin</span>
           </div>
           <p className="auth-subtitle">
             Enter the administrator key to manage users, User IDs, and PINs.
@@ -210,18 +205,10 @@ export default function AdminPage() {
   return (
     <section className="admin-shell">
       <div className="admin-topbar">
-        <div className="brand" style={{ marginBottom: 0 }}>
-          <img
-            src="/logo.png?v=2"
-            alt="Convo logo"
-            width={36}
-            height={36}
-            style={{ objectFit: 'contain' }}
-          />
+        <div className="brand" style={{ marginBottom: 0, gap: 14 }}>
+          <BrandLogo variant="horizontal" markSize={32} wordmarkWidth={92} />
           <div>
-            <h1 style={{ fontSize: 20 }}>
-              Convo Admin Console
-            </h1>
+            <span className="brand-role-pill" style={{ marginBottom: 4 }}>Admin Console</span>
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
               Add approved users and issue unique User IDs + PINs
             </div>
