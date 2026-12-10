@@ -1479,8 +1479,10 @@ select:focus-visible,
 }
 
 .auth-submit-btn {
-  height: 48px;
-  border-radius: 14px;
+  width: 136px;
+  align-self: center;
+  height: 46px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
