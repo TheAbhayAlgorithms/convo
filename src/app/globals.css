@@ -703,6 +703,25 @@ select:focus-visible,
   animation: msgIn 180ms ease both;
 }
 
+.msg-body-col,
+.reply-quote {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.reply-quote-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+@media (max-width: 1023px) {
+  .msg-row {
+    max-width: 78%;
+  }
+}
+
 .msg-row.grouped {
   margin-top: -10px;
 }
@@ -3675,6 +3694,25 @@ select:focus-visible,
 .msg-row {
   max-width: 62%;
   animation: msgIn 180ms ease both;
+}
+
+.msg-body-col,
+.reply-quote {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.reply-quote-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+@media (max-width: 1023px) {
+  .msg-row {
+    max-width: 78%;
+  }
 }
 
 .msg-row.grouped {
