@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BrandLogo } from '../components/BrandLogo.jsx';
+import { LoginMotionStage } from '../components/LoginMotionStage.jsx';
 import { Avatar } from '../components/Avatar.jsx';
 import { AvatarCropModal } from '../components/AvatarCropModal.jsx';
 import { MessageRow } from '../components/MessageRow.jsx';
@@ -1640,63 +1641,7 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="auth-chat-preview">
-              <div className="auth-preview-header">
-                <div className="auth-preview-avatar" style={{ background: '#C2410C' }}>DT</div>
-                <div>
-                  <div className="auth-preview-title">Design Team</div>
-                  <div className="auth-preview-sub">
-                    <span className="subtitle-dot online" />
-                    3 members · 2 online
-                  </div>
-                </div>
-              </div>
-
-              <div className="auth-preview-body">
-                <div className="auth-preview-msg">
-                  <div className="auth-preview-avatar sm" style={{ background: '#7E22CE' }}>A</div>
-                  <div className="auth-preview-bubble in">
-                    <span className="auth-preview-name" style={{ '--sender-dark': '#D8B4FE', '--sender-light': '#7E22CE' }}>
-                      Arohi
-                    </span>
-                    <span>Hey! Just dropped the weekend plan in here.</span>
-                  </div>
-                </div>
-
-                <div className="auth-preview-msg">
-                  <div className="auth-preview-avatar sm" style={{ background: '#BE185D' }}>K</div>
-                  <div className="auth-preview-bubble in">
-                    <span className="auth-preview-name" style={{ '--sender-dark': '#F9A8D4', '--sender-light': '#BE185D' }}>
-                      Krishna
-                    </span>
-                    <span>Looks great — count me in!</span>
-                  </div>
-                </div>
-
-                <div className="auth-preview-msg own">
-                  <div className="auth-preview-bubble out">
-                    <span>On my way. See you at 7!</span>
-                  </div>
-                  <div className="auth-preview-status">
-                    <span className="mono">21:48</span>
-                    <svg className="msg-status-check is-read" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M18 6 7 17l-5-5" />
-                      <path d="m22 10-7.5 7.5L13 16" />
-                    </svg>
-                    <span>Read by AROHI, KRISHNA</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="auth-preview-typing">
-                <div className="typing-dots-bubble">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-                <span>Arohi is typing</span>
-              </div>
-            </div>
+            <LoginMotionStage />
           </div>
 
           <div className="auth-card auth-card-modern">

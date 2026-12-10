@@ -1070,12 +1070,249 @@ select:focus-visible,
   max-width: 42ch;
 }
 
-.auth-chat-preview {
+.auth-motion-card {
   background: var(--sidebar);
   border: 1px solid var(--border-strong);
   border-radius: 20px;
   overflow: hidden;
   box-shadow: var(--shadow-card);
+}
+
+.auth-motion-stage {
+  position: relative;
+  height: 250px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background-color: var(--bg);
+  background-image: radial-gradient(#1C1C23 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+[data-theme="light"] .auth-motion-stage {
+  background-image: radial-gradient(#E4E2DA 1px, transparent 1px);
+}
+
+.motion-grid-glow {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(163, 255, 18, 0.12) 0%, rgba(139, 107, 255, 0.08) 45%, transparent 72%);
+  pointer-events: none;
+  animation: motionGlow 10s ease-in-out infinite;
+}
+
+[data-theme="light"] .motion-grid-glow {
+  background: radial-gradient(circle, rgba(109, 74, 255, 0.14) 0%, rgba(20, 20, 19, 0.04) 50%, transparent 72%);
+}
+
+.motion-scene {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.92);
+}
+
+.motion-halo {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  animation: haloPulse 2.8s ease-in-out infinite;
+}
+
+.motion-svg {
+  width: 220px;
+  height: 160px;
+}
+
+.m-ring {
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 5;
+}
+
+.m-orbit-spin {
+  transform-origin: 110px 80px;
+  animation: spinOrbit 6s linear infinite;
+}
+
+.m-dot-accent {
+  fill: var(--brand-accent);
+}
+
+.m-dot-fg {
+  fill: var(--brand-fg);
+}
+
+.m-dot-violet {
+  fill: var(--accent-2);
+}
+
+.m-core-pill {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.m-core-dot {
+  fill: var(--brand-fg);
+}
+
+.m-bubble-frame {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 2;
+}
+
+.m-bar {
+  fill: var(--brand-accent);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.m-bar-1 { animation: waveBar 1.1s ease-in-out infinite; }
+.m-bar-2 { animation: waveBar 1.1s ease-in-out 0.15s infinite; }
+.m-bar-3 { animation: waveBar 1.1s ease-in-out 0.3s infinite; }
+.m-bar-4 { animation: waveBar 1.1s ease-in-out 0.45s infinite; }
+.m-bar-5 { animation: waveBar 1.1s ease-in-out 0.6s infinite; }
+
+.m-morph-sq {
+  stroke-width: 2;
+  transform-origin: 110px 80px;
+}
+
+.m-sq-1 {
+  stroke: var(--border-strong);
+  animation: spinSlow 8s linear infinite;
+}
+
+.m-sq-2 {
+  stroke: var(--accent-2);
+  animation: spinSlowRev 6s linear infinite;
+}
+
+/* 10s master cycle: Logo -> Orbit -> Wave -> Rings -> back to Logo */
+.motion-scene-logo  { animation: scene1 10s ease-in-out infinite; }
+.motion-scene-orbit { animation: scene2 10s ease-in-out infinite; }
+.motion-scene-wave  { animation: scene3 10s ease-in-out infinite; }
+.motion-scene-rings { animation: scene4 10s ease-in-out infinite; }
+
+@keyframes scene1 {
+  0%, 20% { opacity: 1; transform: scale(1); }
+  25%, 91% { opacity: 0; transform: scale(0.9); }
+  96%, 100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes scene2 {
+  0%, 20% { opacity: 0; transform: scale(0.9); }
+  25%, 45% { opacity: 1; transform: scale(1); }
+  50%, 100% { opacity: 0; transform: scale(0.92); }
+}
+
+@keyframes scene3 {
+  0%, 45% { opacity: 0; transform: scale(0.9); }
+  50%, 70% { opacity: 1; transform: scale(1); }
+  75%, 100% { opacity: 0; transform: scale(0.92); }
+}
+
+@keyframes scene4 {
+  0%, 70% { opacity: 0; transform: scale(0.9); }
+  75%, 91% { opacity: 1; transform: scale(1); }
+  96%, 100% { opacity: 0; transform: scale(0.84); }
+}
+
+@keyframes spinOrbit {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes spinSlow {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes spinSlowRev {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes waveBar {
+  0%, 100% { transform: scaleY(0.55); opacity: 0.7; }
+  50% { transform: scaleY(1.15); opacity: 1; }
+}
+
+@keyframes haloPulse {
+  0%, 100% { transform: scale(0.96); opacity: 0.45; }
+  50% { transform: scale(1.12); opacity: 0.9; }
+}
+
+@keyframes motionGlow {
+  0%, 100% { transform: scale(0.95); opacity: 0.75; }
+  50% { transform: scale(1.1); opacity: 1; }
+}
+
+.auth-motion-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.auth-motion-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.auth-motion-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.am-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.am-dot-1 { animation: dotCycle1 10s ease-in-out infinite; }
+.am-dot-2 { animation: dotCycle2 10s ease-in-out infinite; }
+.am-dot-3 { animation: dotCycle3 10s ease-in-out infinite; }
+.am-dot-4 { animation: dotCycle4 10s ease-in-out infinite; }
+
+@keyframes dotCycle1 {
+  0%, 22%, 95%, 100% { background: var(--brand-accent); transform: scale(1.25); }
+  26%, 92% { background: var(--border-strong); transform: scale(1); }
+}
+
+@keyframes dotCycle2 {
+  24%, 46% { background: var(--brand-accent); transform: scale(1.25); }
+  0%, 22%, 50%, 100% { background: var(--border-strong); transform: scale(1); }
+}
+
+@keyframes dotCycle3 {
+  49%, 71% { background: var(--brand-accent); transform: scale(1.25); }
+  0%, 47%, 75%, 100% { background: var(--border-strong); transform: scale(1); }
+}
+
+@keyframes dotCycle4 {
+  74%, 93% { background: var(--brand-accent); transform: scale(1.25); }
+  0%, 72%, 96%, 100% { background: var(--border-strong); transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-scene-logo { opacity: 1 !important; transform: none !important; }
+  .motion-scene-orbit, .motion-scene-wave, .motion-scene-rings { display: none !important; }
 }
 
 .auth-preview-header {
