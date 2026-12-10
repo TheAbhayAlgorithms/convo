@@ -1625,9 +1625,9 @@ export default function HomePage() {
         </div>
 
         <div className="auth-split">
-          <div className="auth-showcase" aria-hidden="true">
+          <div className="auth-showcase auth-showcase-card" aria-hidden="true">
             <div className="auth-showcase-top">
-              <BrandLogo variant="horizontal" markSize={36} wordmarkWidth={102} />
+              <BrandLogo variant="horizontal" markSize={34} wordmarkWidth={96} />
               <span className="auth-pill">
                 <span className="subtitle-dot online" />
                 Invite-only
