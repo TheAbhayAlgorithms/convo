@@ -177,7 +177,7 @@ export default function HomePage() {
 
   // Login form state
   const [userIdInput, setUserIdInput] = useState('');
-  const [showUserId, setShowUserId] = useState(false);
+  const [showUserId, setShowUserId] = useState(true);
   const [pinInput, setPinInput] = useState('');
   const [loginError, setLoginError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
@@ -1619,68 +1619,158 @@ export default function HomePage() {
   }
 
   if (!user) {
-  return (
-      <section className="auth-screen">
+    return (
+      <section className="auth-screen auth-screen-chat">
         <div className="auth-theme-corner">
           <ThemeToggle />
         </div>
 
-        <div className="auth-card">
-          <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 18 }}>
-            <BrandLogo variant="stacked" markSize={48} clearSpace />
-          </div>
-
-          {loginError ? <div className="alert alert-error">{loginError}</div> : null}
-
-          <form className="auth-form" onSubmit={handleLogin} autoComplete="off">
-            <div className="field">
-              <label htmlFor="login-userid">User ID</label>
-              <div className="field-shell">
-                <input
-                  id="login-userid"
-                  className="field-shell-input mono"
-                  type={showUserId ? 'text' : 'password'}
-                  placeholder="e.g. USR-4829"
-                  value={userIdInput}
-                  onChange={(e) => {
-                    setUserIdInput(e.target.value);
-                    setLoginError('');
-                  }}
-                  required
-                  autoFocus
-                />
-                <button
-                  type="button"
-                  className="eye-morph-btn"
-                  aria-label={showUserId ? 'Hide User ID' : 'Show User ID'}
-                  aria-pressed={showUserId}
-                  onClick={() => setShowUserId((v) => !v)}
-                >
-                  <EyeMorph slashed={showUserId} />
-                </button>
-              </div>
+        <div className="auth-split">
+          <div className="auth-showcase" aria-hidden="true">
+            <div className="auth-showcase-top">
+              <BrandLogo variant="horizontal" markSize={36} wordmarkWidth={102} />
+              <span className="auth-pill">
+                <span className="subtitle-dot online" />
+                Invite-only
+              </span>
             </div>
 
-            <OtpInput
-              value={pinInput}
-              onChange={(val) => {
-                setPinInput(val);
-                setLoginError('');
-              }}
-              invalid={Boolean(loginError)}
-              shakeKey={shakeKey}
-            />
+            <div className="auth-headline-block">
+              <h2 className="auth-headline">Private chats, zero noise.</h2>
+              <p className="auth-lead">
+                Real-time 1-on-1 messages and invite-only groups with read receipts, reactions, and media sharing.
+              </p>
+            </div>
 
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Signing In...' : 'Sign In'}
-            </button>
-          </form>
+            <div className="auth-chat-preview">
+              <div className="auth-preview-header">
+                <div className="auth-preview-avatar" style={{ background: '#C2410C' }}>DT</div>
+                <div>
+                  <div className="auth-preview-title">Design Team</div>
+                  <div className="auth-preview-sub">
+                    <span className="subtitle-dot online" />
+                    3 members · 2 online
+                  </div>
+                </div>
+              </div>
 
-          <p className="auth-note">
-            Invite-only workspace. Self-registration is disabled.
-            <br />
-            <Link href="/admin">Administrator Console</Link>
-          </p>
+              <div className="auth-preview-body">
+                <div className="auth-preview-msg">
+                  <div className="auth-preview-avatar sm" style={{ background: '#7E22CE' }}>A</div>
+                  <div className="auth-preview-bubble in">
+                    <span className="auth-preview-name" style={{ '--sender-dark': '#D8B4FE', '--sender-light': '#7E22CE' }}>
+                      Arohi
+                    </span>
+                    <span>Hey! Just dropped the weekend plan in here.</span>
+                  </div>
+                </div>
+
+                <div className="auth-preview-msg">
+                  <div className="auth-preview-avatar sm" style={{ background: '#BE185D' }}>K</div>
+                  <div className="auth-preview-bubble in">
+                    <span className="auth-preview-name" style={{ '--sender-dark': '#F9A8D4', '--sender-light': '#BE185D' }}>
+                      Krishna
+                    </span>
+                    <span>Looks great — count me in!</span>
+                  </div>
+                </div>
+
+                <div className="auth-preview-msg own">
+                  <div className="auth-preview-bubble out">
+                    <span>On my way. See you at 7!</span>
+                  </div>
+                  <div className="auth-preview-status">
+                    <span className="mono">21:48</span>
+                    <svg className="msg-status-check is-read" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M18 6 7 17l-5-5" />
+                      <path d="m22 10-7.5 7.5L13 16" />
+                    </svg>
+                    <span>Read by AROHI, KRISHNA</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="auth-preview-typing">
+                <div className="typing-dots-bubble">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span>Arohi is typing</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="auth-card auth-card-modern">
+            <div className="auth-mobile-brand">
+              <BrandLogo variant="stacked" markSize={44} />
+            </div>
+
+            <div className="auth-card-head">
+              <h1>Welcome back</h1>
+              <p>Sign in with your User ID and 6-digit PIN.</p>
+            </div>
+
+            {loginError ? <div className="alert alert-error">{loginError}</div> : null}
+
+            <form className="auth-form" onSubmit={handleLogin} autoComplete="off">
+              <div className="field">
+                <label htmlFor="login-userid">User ID</label>
+                <div className="field-shell">
+                  <input
+                    id="login-userid"
+                    className="field-shell-input mono"
+                    type={showUserId ? 'text' : 'password'}
+                    placeholder="USR-4829"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    value={userIdInput}
+                    onChange={(e) => {
+                      setUserIdInput(e.target.value);
+                      setLoginError('');
+                    }}
+                    required
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="eye-morph-btn"
+                    aria-label={showUserId ? 'Hide User ID' : 'Show User ID'}
+                    aria-pressed={showUserId}
+                    onClick={() => setShowUserId((v) => !v)}
+                  >
+                    <EyeMorph slashed={showUserId} />
+                  </button>
+                </div>
+              </div>
+
+              <OtpInput
+                value={pinInput}
+                onChange={(val) => {
+                  setPinInput(val);
+                  setLoginError('');
+                }}
+                invalid={Boolean(loginError)}
+                shakeKey={shakeKey}
+              />
+
+              <button type="submit" className="btn btn-primary auth-submit-btn" disabled={submitting}>
+                <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
+                {!submitting ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m12 5 7 7-7 7" />
+                  </svg>
+                ) : null}
+              </button>
+            </form>
+
+            <div className="auth-footer">
+              <span>Invite-only workspace</span>
+              <span aria-hidden="true">·</span>
+              <Link href="/admin">Administrator Console</Link>
+            </div>
+          </div>
         </div>
       </section>
     );
