@@ -1628,10 +1628,6 @@ export default function HomePage() {
           <div className="auth-showcase auth-showcase-card" aria-hidden="true">
             <div className="auth-showcase-top">
               <BrandLogo variant="horizontal" markSize={34} wordmarkWidth={96} />
-              <span className="auth-pill">
-                <span className="subtitle-dot online" />
-                Invite-only
-              </span>
             </div>
 
             <div className="auth-headline-block">
@@ -1645,17 +1641,17 @@ export default function HomePage() {
           </div>
 
           <div className="auth-card auth-card-modern">
-            <div className="auth-mobile-brand">
-              <BrandLogo variant="stacked" markSize={44} />
+            <div className="auth-showcase-top">
+              <BrandLogo variant="horizontal" markSize={34} wordmarkWidth={96} />
             </div>
 
-            <div className="auth-card-head auth-card-head-centered">
-              <h1>Welcome back</h1>
+            <div className="auth-card-head">
+              <h1 className="auth-headline">Welcome back</h1>
             </div>
 
             {loginError ? <div className="alert alert-error">{loginError}</div> : null}
 
-            <form className="auth-form" onSubmit={handleLogin} autoComplete="off">
+            <form className="auth-form auth-form-spaced" onSubmit={handleLogin} autoComplete="off">
               <div className="field">
                 <input
                   id="login-userid"
