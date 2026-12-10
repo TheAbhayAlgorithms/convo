@@ -229,6 +229,7 @@ body {
 .theme-toggle {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   padding: 6px 12px;
   border-radius: 999px;
@@ -256,9 +257,17 @@ body {
   transform: scale(0.97);
 }
 
+.theme-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
 .theme-toggle svg {
   width: 15px;
   height: 15px;
+  display: block;
 }
 
 .input {
@@ -447,6 +456,36 @@ body {
 .otp-slot[data-filled="true"] {
   background: var(--surface);
   border-color: var(--accent-2);
+}
+
+.otp-inputs[data-status="success"] .otp-slot {
+  border-color: var(--online);
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.22);
+}
+
+.otp-inputs[data-status="success"] .otp-ring {
+  border-color: var(--online);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
+}
+
+[data-theme="light"] .otp-inputs[data-status="success"] .otp-slot,
+[data-theme="light"] .otp-inputs[data-status="success"] .otp-ring {
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+}
+
+.otp-inputs[data-status="error"] .otp-slot {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.22);
+}
+
+.otp-inputs[data-status="error"] .otp-ring {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.22);
+}
+
+[data-theme="light"] .otp-inputs[data-status="error"] .otp-slot,
+[data-theme="light"] .otp-inputs[data-status="error"] .otp-ring {
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18);
 }
 
 .otp-input {
@@ -1811,7 +1850,7 @@ select:focus-visible,
 }
 
 .sidebar-header {
-  padding: 6px 6px 4px;
+  padding: 10px 14px 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1820,6 +1859,7 @@ select:focus-visible,
 .sidebar-scroll {
   flex: 1;
   min-width: 0;
+  padding: 0 14px 12px;
   overflow-y: auto;
   overflow-x: hidden;
   display: flex;
@@ -3898,7 +3938,10 @@ textarea:focus-visible {
   }
   .header-desktop-tools .theme-toggle {
     width: 40px;
+    height: 40px;
     padding: 0;
+    gap: 0;
+    justify-content: center;
   }
 }
 

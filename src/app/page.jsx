@@ -178,9 +178,11 @@ export default function HomePage() {
   // Login form state
   const [userIdInput, setUserIdInput] = useState('');
   const [pinInput, setPinInput] = useState('');
+  const [pinStatus, setPinStatus] = useState('idle'); // 'idle' | 'verifying' | 'success' | 'error'
   const [loginError, setLoginError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const lastLoginAttemptRef = useRef('');
 
   // Visual viewport tracking so mobile keyboard leaves zero extra gap
   const [vvStyle, setVvStyle] = useState(null);
@@ -943,33 +945,57 @@ export default function HomePage() {
   return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  const performLogin = useCallback(
+    async (rawUserId, rawPin) => {
+      const cleanUserId = String(rawUserId || '').trim();
+      const cleanPin = String(rawPin || '').trim();
+      if (!cleanUserId) {
+        setLoginError('Please enter your User ID');
+        setPinStatus('error');
+        setShakeKey((k) => k + 1);
+        return;
+      }
+      if (cleanPin.length < 6) {
+        setLoginError('Please enter your 6-digit PIN');
+        setPinStatus('error');
+        setShakeKey((k) => k + 1);
+        return;
+      }
+
+      const attemptKey = `${cleanUserId.toLowerCase()}:${cleanPin}`;
+      lastLoginAttemptRef.current = attemptKey;
+      setLoginError('');
+      setPinStatus('verifying');
+      setSubmitting(true);
+      try {
+        await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            userId: cleanUserId,
+            pin: cleanPin,
+          }),
+        });
+        setPinStatus('success');
+        await new Promise((r) => setTimeout(r, 380));
+        setPinInput('');
+        setPinStatus('idle');
+        lastLoginAttemptRef.current = '';
+        await loadBootstrap();
+      } catch (err) {
+        setPinStatus('error');
+        setLoginError(err.message);
+        setShakeKey((k) => k + 1);
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [loadBootstrap]
+  );
+
   const handleLogin = async (e) => {
     e.preventDefault();
-    setLoginError('');
-    const cleanPin = pinInput.trim();
-    if (!cleanPin) {
-      setLoginError('Please enter your PIN');
-      setShakeKey((k) => k + 1);
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await api('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          userId: userIdInput.trim(),
-          pin: cleanPin,
-        }),
-      });
-      setPinInput('');
-      await loadBootstrap();
-    } catch (err) {
-      setLoginError(err.message);
-      setShakeKey((k) => k + 1);
-    } finally {
-      setSubmitting(false);
-    }
+    if (submitting) return;
+    await performLogin(userIdInput, pinInput);
   };
 
   const handleLogout = async () => {
@@ -1666,6 +1692,8 @@ export default function HomePage() {
                   onChange={(e) => {
                     setUserIdInput(e.target.value);
                     setLoginError('');
+                    setPinStatus('idle');
+                    lastLoginAttemptRef.current = '';
                   }}
                   required
                   autoFocus
@@ -1676,45 +1704,20 @@ export default function HomePage() {
                 value={pinInput}
                 label=""
                 description=""
+                status={pinStatus}
+                disabled={submitting || pinStatus === 'success'}
                 onChange={(val) => {
                   setPinInput(val);
                   setLoginError('');
+                  setPinStatus('idle');
+                  lastLoginAttemptRef.current = '';
+                  if (val.length === 6 && userIdInput.trim() && !submitting) {
+                    performLogin(userIdInput, val);
+                  }
                 }}
-                invalid={Boolean(loginError)}
+                invalid={Boolean(loginError) || pinStatus === 'error'}
                 shakeKey={shakeKey}
               />
-
-              <button
-                type="submit"
-                className="btn btn-primary auth-submit-btn"
-                aria-label={submitting ? 'Signing in' : 'Sign in'}
-                title={submitting ? 'Signing in...' : 'Sign in'}
-                disabled={submitting}
-              >
-                {submitting ? (
-                  <span className="auth-submit-dots" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                ) : (
-                  <svg
-                    width="22"
-                    height="22"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                    <polyline points="10 17 15 12 10 7" />
-                    <line x1="15" y1="12" x2="3" y2="12" />
-                  </svg>
-                )}
-              </button>
             </form>
 
             <div className="auth-footer">

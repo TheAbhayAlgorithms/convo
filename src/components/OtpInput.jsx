@@ -9,6 +9,7 @@ export function OtpInput({
   label = 'PIN / Access Code',
   description = 'Enter the 6-digit PIN issued by your administrator',
   invalid = false,
+  status = 'idle',
   shakeKey = 0,
   disabled = false,
 }) {
@@ -150,6 +151,7 @@ export function OtpInput({
         role="group"
         aria-label={label || '6-digit PIN'}
         data-invalid={invalid ? 'true' : undefined}
+        data-status={status}
       >
         {values.map((ch, index) => (
           <div
