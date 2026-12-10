@@ -1,8 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { getUserColorPair } from '../lib/user-colors.js';
 
-export function Avatar({ name = '?', src = null, className = 'msg-avatar', style }) {
+export function Avatar({
+  name = '?',
+  src = null,
+  colorId,
+  variant = 'default',
+  className = 'msg-avatar',
+  style,
+}) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -29,8 +37,13 @@ export function Avatar({ name = '?', src = null, className = 'msg-avatar', style
     );
   }
 
+  const colorStyle =
+    variant === 'accent'
+      ? { background: 'var(--accent)', color: 'var(--accent-text)' }
+      : { background: getUserColorPair(colorId ?? name).bg, color: '#FFFFFF' };
+
   return (
-    <div className={className} style={style}>
+    <div className={className} style={{ ...colorStyle, ...style }}>
       {initials || '?'}
     </div>
   );

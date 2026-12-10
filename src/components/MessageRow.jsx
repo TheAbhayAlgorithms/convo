@@ -3,6 +3,7 @@
 import { memo, useRef, useState } from 'react';
 import { Avatar } from './Avatar.jsx';
 import { formatFileSize } from '../lib/config.js';
+import { getUserColorPair } from '../lib/user-colors.js';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -47,6 +48,7 @@ export const MessageRow = memo(function MessageRow({
   const isDeleted = Boolean(msg.deletedAt);
   const canReply = !isDeleted && typeof msg.id === 'number' && typeof onReply === 'function';
   const canModify = isOwn && !isDeleted && typeof msg.id === 'number';
+  const userColors = getUserColorPair(msg.senderId || msg.senderName);
 
   const handleTouchStart = (e) => {
     if (!canReply || e.touches.length !== 1) return;
@@ -111,14 +113,20 @@ export const MessageRow = memo(function MessageRow({
         <Avatar
           name={msg.senderName || msg.senderId}
           src={msg.senderAvatarUrl}
+          colorId={msg.senderId || msg.senderName}
           className="msg-avatar"
         />
       )}
       <div className="msg-bubble-wrap">
         {!grouped ? (
           <div className="msg-meta">
-            <span className="msg-sender">{isOwn ? 'You' : msg.senderName}</span>
-            <span className="msg-time">{timeStr}</span>
+            <span
+              className="msg-sender"
+              style={!isOwn ? { color: userColors.name } : undefined}
+            >
+              {isOwn ? 'You' : msg.senderName}
+            </span>
+            <span className="msg-time mono">{timeStr}</span>
           </div>
         ) : null}
         <div className="msg-content-row">
@@ -349,7 +357,7 @@ export const MessageRow = memo(function MessageRow({
         {showOwnStatus ? (
           <div className={`msg-status${msg.status === 'failed' ? ' failed' : ''}`}>
             {msg.status === 'sending' ? (
-              'Sending...'
+              <span className="msg-status-time mono">Sending...</span>
             ) : msg.status === 'failed' ? (
               <>
                 <span>Failed</span>
@@ -364,24 +372,50 @@ export const MessageRow = memo(function MessageRow({
                   Delete
                 </button>
               </>
-            ) : readersList.length > 1 ? (
-              <span className="readers-wrap">
-                <button
-                  type="button"
-                  className="readers-trigger"
-                  title={`Read by ${readersList.join(', ')}`}
-                  onClick={() => setReadersOpen((v) => !v)}
-                >
-                  Read by {readersList.length}
-                </button>
-                {readersOpen ? (
-                  <span className="readers-popover" role="tooltip">
-                    Read by {readersList.join(', ')}
-                  </span>
-                ) : null}
-              </span>
             ) : (
-              statusLabel || 'Sent'
+              <>
+                <span className="msg-status-time mono">{timeStr}</span>
+                <svg
+                  className={`msg-status-check${
+                    statusLabel === 'Read' || readersList.length > 0 ? ' is-read' : ''
+                  }`}
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 7 17l-5-5" />
+                  <path d="m22 10-7.5 7.5L13 16" />
+                </svg>
+                {readersList.length > 2 ? (
+                  <span className="readers-wrap">
+                    <button
+                      type="button"
+                      className="readers-trigger"
+                      title={`Read by ${readersList.join(', ')}`}
+                      onClick={() => setReadersOpen((v) => !v)}
+                    >
+                      Read by {readersList.length}
+                    </button>
+                    {readersOpen ? (
+                      <span className="readers-popover" role="tooltip">
+                        Read by {readersList.join(', ')}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : readersList.length > 0 ? (
+                  <span className="msg-status-read">
+                    Read by {readersList.map((n) => String(n).toUpperCase()).join(', ')}
+                  </span>
+                ) : (
+                  <span>{statusLabel || 'Sent'}</span>
+                )}
+              </>
             )}
           </div>
         ) : null}

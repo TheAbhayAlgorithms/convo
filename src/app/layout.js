@@ -1,11 +1,18 @@
-import { Source_Serif_4 } from 'next/font/google';
+import { JetBrains_Mono, Manrope } from 'next/font/google';
 import './globals.css';
 
-const sourceSerif = Source_Serif_4({
+const manrope = Manrope({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  style: ['normal', 'italic'],
+  weight: ['400', '500', '700', '800'],
   display: 'swap',
+  variable: '--font-manrope',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '700'],
+  display: 'swap',
+  variable: '--font-mono',
 });
 
 export const metadata = {
@@ -57,8 +64,13 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
-      <body className={sourceSerif.className}>{children}</body>
+    <html
+      lang="en"
+      data-theme="dark"
+      className={`${manrope.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body className={manrope.className}>{children}</body>
     </html>
   );
 }

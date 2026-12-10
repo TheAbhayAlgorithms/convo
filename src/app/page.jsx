@@ -1740,7 +1740,7 @@ export default function HomePage() {
               setCreateGroupOpen(true);
             }}
           >
-            + Create Group
+            + New group
           </button>
 
           <div className="nav-section-title">Groups</div>
@@ -1787,11 +1787,11 @@ export default function HomePage() {
                     type="button"
                     className={`nav-item${
                       activeTarget?.type === 'group' && activeTarget.id === grp.id ? ' active' : ''
-                    }`}
+                    }${count > 0 ? ' unread' : ''}`}
                     onClick={() => handleSelectTarget('group', grp.id)}
                   >
                     <span className="nav-avatar-wrap">
-                      <Avatar name={grp.name} className="nav-avatar" />
+                      <Avatar name={grp.name} colorId={grp.id} className="nav-avatar" />
                     </span>
                     <div className="nav-item-body">
                       <div className="nav-item-top">
@@ -1828,13 +1828,14 @@ export default function HomePage() {
                     type="button"
                     className={`nav-item${
                       activeTarget?.type === 'dm' && activeTarget.id === peer.userId ? ' active' : ''
-                    }`}
+                    }${count > 0 ? ' unread' : ''}`}
                     onClick={() => handleSelectTarget('dm', peer.userId)}
                   >
                     <span className="nav-avatar-wrap">
                       <Avatar
                         name={peer.displayName}
                         src={peer.avatarUrl}
+                        colorId={peer.userId}
                         className="nav-avatar"
                       />
                       <span
@@ -1879,6 +1880,7 @@ export default function HomePage() {
             <Avatar
               name={user.displayName}
               src={user.avatarUrl}
+              variant="accent"
               className="header-avatar"
             />
           </button>
@@ -1997,6 +1999,7 @@ export default function HomePage() {
                 <Avatar
                   name={activeGroup ? activeGroup.name : activePeer.displayName}
                   src={activeGroup ? null : activePeer.avatarUrl}
+                  colorId={activeGroup ? activeGroup.id : activePeer.userId}
                   className="header-avatar"
                 />
                 <div>
@@ -2024,13 +2027,26 @@ export default function HomePage() {
                     ) : null}
                   </div>
                   <div className="chat-subtitle">
-                    {activeGroup
-                      ? `${activeGroup.memberCount} ${activeGroup.memberCount === 1 ? 'member' : 'members'}${
-                          activeGroup.pendingCount > 0 ? ` · ${activeGroup.pendingCount} pending` : ''
-                        }`
-                      : activePeer.online
-                      ? 'Online'
-                      : 'Offline'}
+                    {activeGroup ? (
+                      <>
+                        <span className="subtitle-dot online" aria-hidden="true" />
+                        <span>
+                          {activeGroup.memberCount}{' '}
+                          {activeGroup.memberCount === 1 ? 'member' : 'members'}
+                          {activeGroup.pendingCount > 0
+                            ? ` · ${activeGroup.pendingCount} pending`
+                            : ''}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span
+                          className={`subtitle-dot${activePeer.online ? ' online' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{activePeer.online ? 'Online' : 'Offline'}</span>
+                      </>
+                    )}
                   </div>
                 </div>
               </button>
@@ -2307,11 +2323,25 @@ export default function HomePage() {
           ) : null}
 
           <div className="typing-bar">
-            {typingUsers.length === 1
-              ? `${typingUsers[0].displayName} is typing...`
-              : typingUsers.length > 1
-              ? `${typingUsers.map((t) => t.displayName).join(', ')} are typing...`
-              : ''}
+            {typingUsers.length > 0 ? (
+              <div className="typing-indicator" aria-live="polite">
+                <Avatar
+                  name={typingUsers[0].displayName}
+                  colorId={typingUsers[0].userId}
+                  className="typing-avatar"
+                />
+                <div className="typing-dots-bubble" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span className="typing-label">
+                  {typingUsers.length === 1
+                    ? `${typingUsers[0].displayName} is typing`
+                    : `${typingUsers.map((t) => t.displayName).join(', ')} are typing`}
+                </span>
+              </div>
+            ) : null}
           </div>
 
           {activeTarget && messages.length === 0 ? (
@@ -2601,7 +2631,9 @@ export default function HomePage() {
             />
             <button
               type="submit"
-              className="btn btn-primary"
+              className="composer-send-btn"
+              aria-label="Send message"
+              title="Send message"
               disabled={
                 !activeTarget ||
                 isSending ||
@@ -2609,11 +2641,26 @@ export default function HomePage() {
                 (!draft.trim() && !pendingFile)
               }
             >
-              {pendingFile?.status === 'uploading'
-                ? `${pendingFile.progress}%`
-                : isSending
-                ? 'Sending...'
-                : 'Send'}
+              {pendingFile?.status === 'uploading' ? (
+                <span className="mono" style={{ fontSize: 11, fontWeight: 700 }}>
+                  {pendingFile.progress}%
+                </span>
+              ) : (
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 19V5" />
+                  <path d="m5 12 7-7 7 7" />
+                </svg>
+              )}
             </button>
           </form>
         </div>
