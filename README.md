@@ -53,17 +53,27 @@ An invite-only, login-only private 1-on-1 chat and groups application built with
 │   ├── 004_reactions.sql          # message_reactions table
 │   └── 005_profile_photos.sql     # users avatar columns
 ├── public/
-│   ├── logo.png
+│   ├── brand/                     # Canonical mark, wordmark & lockup SVGs (dark/light/mono)
+│   ├── apple-touch-icon.png
+│   ├── favicon.ico
+│   ├── icon-192.png
+│   ├── icon-512.png
+│   ├── icon-maskable-512.png
+│   ├── icon.svg
 │   ├── manifest.webmanifest       # PWA manifest
+│   ├── notification-badge.png
+│   ├── og-image.png
 │   └── sw.js                      # Static-only service worker
 ├── src/
 │   ├── app/
 │   │   ├── admin/page.jsx         # Admin console UI
 │   │   ├── api/                   # Auth, Admin, Chat, Attachments, Profile, Healthz APIs
+│   │   ├── error.jsx              # Branded error boundary
 │   │   ├── globals.css
 │   │   ├── layout.js
+│   │   ├── not-found.jsx          # Branded 404 page
 │   │   └── page.jsx               # Main chat SPA
-│   ├── components/                # Avatar, AvatarCropModal, EyeMorph, MessageRow, OtpInput, ThemeToggle
+│   ├── components/                # Avatar, AvatarCropModal, BrandLogo, EyeMorph, MessageRow, OtpInput, ThemeToggle
 │   └── lib/                       # auth.js, config.js, db.js, json-db.js, realtime-client.js, realtime-server.js
 └── tests/
     └── app.test.js
