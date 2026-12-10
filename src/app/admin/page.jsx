@@ -104,7 +104,7 @@ export default function AdminPage() {
 
   const handleCopyCredentials = async () => {
     if (!credentialsBanner) return;
-    const text = `404null Login\nUser ID: ${credentialsBanner.userId}\nPIN: ${credentialsBanner.pin}`;
+    const text = `Convo Login\nUser ID: ${credentialsBanner.userId}\nPIN: ${credentialsBanner.pin}`;
     await navigator.clipboard.writeText(text).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -153,12 +153,12 @@ export default function AdminPage() {
           <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 12, gap: 10 }}>
             <img
               src="/logo.png?v=2"
-              alt="404null logo"
+              alt="Convo logo"
               width={52}
               height={52}
               style={{ objectFit: 'contain' }}
             />
-            <h1 style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>404NULL ADMIN</h1>
+            <h1>Convo Admin</h1>
           </div>
           <p className="auth-subtitle">
             Enter the administrator key to manage users, User IDs, and PINs.
@@ -213,14 +213,14 @@ export default function AdminPage() {
         <div className="brand" style={{ marginBottom: 0 }}>
           <img
             src="/logo.png?v=2"
-            alt="404null logo"
+            alt="Convo logo"
             width={36}
             height={36}
             style={{ objectFit: 'contain' }}
           />
           <div>
-            <h1 style={{ fontSize: 20, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              404NULL ADMIN CONSOLE
+            <h1 style={{ fontSize: 20 }}>
+              Convo Admin Console
             </h1>
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
               Add approved users and issue unique User IDs + PINs

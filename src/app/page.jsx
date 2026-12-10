@@ -10,8 +10,10 @@ import { OtpInput } from '../components/OtpInput.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { MAX_ATTACHMENT_BYTES, formatFileSize, validateAttachmentFile } from '../lib/config.js';
 import { getSupabaseBrowserClient } from '../lib/realtime-client.js';
+import { readAndMigrateStorage } from '../lib/storage.js';
 
-const SIDEBAR_CACHE_KEY = 'sendit_sidebar_cache_v1';
+const SIDEBAR_CACHE_KEY = 'convo_sidebar_cache_v1';
+const LEGACY_SIDEBAR_CACHE_KEY = 'sendit_sidebar_cache_v1';
 
 function mergeAndSortMessages(prev, incoming, replaceTempId = null) {
   const byNumericId = new Map();
@@ -252,10 +254,10 @@ export default function HomePage() {
   const realtimeTypingRef = useRef(new Map());
   const typingSweepTimerRef = useRef(null);
 
-  // Instant sidebar hydration from localStorage cache
+  // Instant sidebar hydration from localStorage cache (with one-time legacy key migration)
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(SIDEBAR_CACHE_KEY);
+      const raw = readAndMigrateStorage(SIDEBAR_CACHE_KEY, LEGACY_SIDEBAR_CACHE_KEY);
       if (!raw) return;
       const cached = JSON.parse(raw);
       if (cached?.user && Array.isArray(cached.users) && Array.isArray(cached.groups)) {
@@ -1601,7 +1603,7 @@ export default function HomePage() {
   if (checkingAuth) {
   return (
       <section className="auth-screen">
-        <div className="auth-card skeleton-card" aria-busy="true" aria-label="Loading 404null">
+        <div className="auth-card skeleton-card" aria-busy="true" aria-label="Loading Convo">
           <div className="skeleton skeleton-title" />
           <div className="skeleton skeleton-input" />
           <div className="skeleton skeleton-input" />
@@ -1622,12 +1624,12 @@ export default function HomePage() {
           <div className="brand" style={{ flexDirection: 'column', justifyContent: 'center', marginBottom: 22, gap: 10 }}>
             <img
               src="/logo.png?v=2"
-              alt="404null logo"
+              alt="Convo logo"
               width={56}
               height={56}
               style={{ objectFit: 'contain' }}
             />
-            <h1 style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>404NULL</h1>
+            <h1>Convo</h1>
           </div>
 
           {loginError ? <div className="alert alert-error">{loginError}</div> : null}
@@ -1715,13 +1717,13 @@ export default function HomePage() {
           <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'flex-start' }}>
             <img
               src="/logo.png?v=2"
-              alt="404null logo"
+              alt="Convo logo"
               width={28}
               height={28}
               style={{ objectFit: 'contain' }}
             />
-            <h1 style={{ fontSize: 16, lineHeight: 1.1, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-              404NULL
+            <h1 style={{ fontSize: 16, lineHeight: 1.1 }}>
+              Convo
             </h1>
           </div>
           <div className="mobile-menu-btn" style={{ gap: 6 }}>

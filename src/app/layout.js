@@ -9,7 +9,8 @@ const sourceSerif = Source_Serif_4({
 });
 
 export const metadata = {
-  title: '404null — Private chat and groups',
+  metadataBase: new URL('https://openconvo-chat.vercel.app'),
+  title: 'Convo — Private chat and groups',
   description: 'Invite-only private chat and groups',
   manifest: '/manifest.webmanifest',
   icons: {
@@ -18,8 +19,20 @@ export const metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: '404null',
+    title: 'Convo',
     statusBarStyle: 'black-translucent',
+  },
+  openGraph: {
+    title: 'Convo — Private chat and groups',
+    description: 'Invite-only private chat and groups',
+    url: 'https://openconvo-chat.vercel.app',
+    siteName: 'Convo',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Convo — Private chat and groups',
+    description: 'Invite-only private chat and groups',
   },
 };
 

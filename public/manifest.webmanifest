@@ -1,6 +1,6 @@
 {
-  "name": "404null — Private chat and groups",
-  "short_name": "404null",
+  "name": "Convo",
+  "short_name": "Convo",
   "description": "Invite-only private 1-on-1 chat and groups",
   "start_url": "/",
   "scope": "/",

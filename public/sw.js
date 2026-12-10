@@ -1,4 +1,4 @@
-const CACHE_NAME = '404null-static-v2';
+const CACHE_NAME = 'convo-static-v3';
 const STATIC_ASSETS = ['/logo.png?v=2', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

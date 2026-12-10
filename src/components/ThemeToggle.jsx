@@ -1,12 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { readAndMigrateStorage } from '../lib/storage.js';
+
+const THEME_STORAGE_KEY = 'convo_theme';
+const LEGACY_THEME_STORAGE_KEY = 'sendit_theme';
 
 export function ThemeToggle() {
   const [theme, setTheme] = useState('dark');
 
   useEffect(() => {
-    const saved = localStorage.getItem('sendit_theme') || 'dark';
+    const saved = readAndMigrateStorage(THEME_STORAGE_KEY, LEGACY_THEME_STORAGE_KEY) || 'dark';
     setTheme(saved);
     document.documentElement.setAttribute('data-theme', saved);
   }, []);
@@ -14,7 +18,7 @@ export function ThemeToggle() {
   const toggle = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    localStorage.setItem('sendit_theme', next);
+    localStorage.setItem(THEME_STORAGE_KEY, next);
     document.documentElement.setAttribute('data-theme', next);
   };
 

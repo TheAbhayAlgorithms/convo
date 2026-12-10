@@ -1,4 +1,4 @@
-# 404null
+# Convo
 
 An invite-only, login-only private 1-on-1 chat and groups application built with **Next.js 16**, **React 19**, and **PostgreSQL / Supabase**. Only users explicitly added by an administrator can sign in using a unique **User ID** and **PIN / Access Code**—there is no self-registration or "Create Account" flow.
 
@@ -29,6 +29,8 @@ An invite-only, login-only private 1-on-1 chat and groups application built with
 - **Responsive UI & Installable PWA**:
   - Dark & Light themes, Source Serif 4 typography, mobile layout (`< 768px`) with 44px touch targets and safe-area support.
   - Static-only service worker (`public/sw.js`) and web app manifest (`public/manifest.webmanifest`)—never caches `/api/*`, messages, or private files.
+
+- **PWA Install & Reinstall Note**: Existing installed PWAs from before the rename (`404null`) keep the old app name and icon on your home screen or dock until you uninstall and reinstall the app from `https://openconvo-chat.vercel.app`.
 
 ---
 
@@ -132,8 +134,8 @@ Run these idempotent SQL migrations in order in your **Supabase SQL Editor** (no
 ```bash
 git add .
 git commit -m "Release v1.0.0"
-git tag -a v1.0.0 -m "404null v1.0.0"
+git tag -a v1.0.0 -m "Convo v1.0.0"
 git push origin main --follow-tags
 ```
 
-Then on GitHub, go to **Releases → Draft a new release**, choose tag `v1.0.0`, enter title `404null v1.0.0`, and click **Publish release** (or run `gh release create v1.0.0 --generate-notes`).
+Then on GitHub, go to **Releases → Draft a new release**, choose tag `v1.0.0`, enter title `Convo v1.0.0`, and click **Publish release** (or run `gh release create v1.0.0 --generate-notes`).

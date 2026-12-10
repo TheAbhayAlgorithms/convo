@@ -1,5 +1,5 @@
 {
-  "name": "404null",
+  "name": "convo",
   "version": "1.0.0",
   "description": "Invite-only real-time 1-on-1 chat and groups with admin-provisioned User IDs and PINs",
   "type": "module",
