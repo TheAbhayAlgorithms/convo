@@ -391,34 +391,20 @@ export const MessageRow = memo(function MessageRow({
                   strokeWidth="2.2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  aria-hidden="true"
+                  aria-label={
+                    readersList.length > 0
+                      ? `Read by ${readersList.join(', ')}`
+                      : statusLabel || 'Sent'
+                  }
                 >
+                  <title>
+                    {readersList.length > 0
+                      ? `Read by ${readersList.join(', ')}`
+                      : statusLabel || 'Sent'}
+                  </title>
                   <path d="M18 6 7 17l-5-5" />
                   <path d="m22 10-7.5 7.5L13 16" />
                 </svg>
-                {readersList.length > 2 ? (
-                  <span className="readers-wrap">
-                    <button
-                      type="button"
-                      className="readers-trigger"
-                      title={`Read by ${readersList.join(', ')}`}
-                      onClick={() => setReadersOpen((v) => !v)}
-                    >
-                      Read by {readersList.length}
-                    </button>
-                    {readersOpen ? (
-                      <span className="readers-popover" role="tooltip">
-                        Read by {readersList.join(', ')}
-                      </span>
-                    ) : null}
-                  </span>
-                ) : readersList.length > 0 ? (
-                  <span className="msg-status-read">
-                    Read by {readersList.map((n) => String(n).toUpperCase()).join(', ')}
-                  </span>
-                ) : (
-                  <span>{statusLabel || 'Sent'}</span>
-                )}
               </>
             )}
           </div>

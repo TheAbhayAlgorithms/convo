@@ -2491,7 +2491,15 @@ export default function HomePage() {
 
           <div className="typing-bar">
             {typingUsers.length > 0 ? (
-              <div className="typing-indicator" aria-live="polite">
+              <div
+                className="typing-indicator"
+                aria-live="polite"
+                aria-label={
+                  typingUsers.length === 1
+                    ? `${typingUsers[0].displayName} is typing`
+                    : `${typingUsers.map((t) => t.displayName).join(', ')} are typing`
+                }
+              >
                 <Avatar
                   name={typingUsers[0].displayName}
                   colorId={typingUsers[0].userId}
@@ -2502,11 +2510,6 @@ export default function HomePage() {
                   <span />
                   <span />
                 </div>
-                <span className="typing-label">
-                  {typingUsers.length === 1
-                    ? `${typingUsers[0].displayName} is typing`
-                    : `${typingUsers.map((t) => t.displayName).join(', ')} are typing`}
-                </span>
               </div>
             ) : null}
           </div>

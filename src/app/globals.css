@@ -802,7 +802,7 @@ select:focus-visible,
 }
 
 [data-theme="light"] .msg-status-check.is-read {
-  color: var(--accent-2);
+  color: #0284c7;
 }
 
 [data-theme="light"] .composer-send-btn {
@@ -848,7 +848,7 @@ select:focus-visible,
 }
 
 .msg-status-check.is-read {
-  color: var(--accent);
+  color: #38bdf8;
 }
 
 .msg-status.failed {
@@ -4494,7 +4494,7 @@ select:focus-visible,
 }
 
 [data-theme="light"] .msg-status-check.is-read {
-  color: var(--accent-2);
+  color: #0284c7;
 }
 
 [data-theme="light"] .composer-send-btn {
@@ -4540,7 +4540,7 @@ select:focus-visible,
 }
 
 .msg-status-check.is-read {
-  color: var(--accent);
+  color: #38bdf8;
 }
 
 .msg-status.failed {
