@@ -41,9 +41,7 @@ function mapMessageRow(r) {
     id: r.id,
     senderId: r.sender_id,
     senderName: r.sender_name,
-    senderAvatarUrl: r.sender_avatar_updated_at
-      ? `/api/chat/profile/avatar/${encodeURIComponent(r.sender_id)}?v=${encodeURIComponent(r.sender_avatar_updated_at)}`
-      : null,
+    senderAvatarUrl: null,
     groupId: r.group_id || null,
     recipientId: r.recipient_id || null,
     content: r.deleted_at ? '' : r.content,
@@ -88,7 +86,7 @@ async function attachReactionsToMessages(db, messages) {
 }
 
 const MSG_SELECT_COLS = `
-  m.id, m.sender_id, u.display_name AS sender_name, u.avatar_updated_at AS sender_avatar_updated_at,
+  m.id, m.sender_id, u.display_name AS sender_name,
   m.group_id, m.recipient_id,
   m.content, m.attachment_id, m.attachment_name, m.attachment_type, m.attachment_data,
   m.reply_to_id, r.sender_id AS reply_sender_id, ru.display_name AS reply_sender_name,
@@ -129,23 +127,31 @@ export async function GET(request) {
 
     if (groupId) {
       const membership = await db.get(
-        'SELECT status FROM group_members WHERE group_id = ? AND user_id = ?',
+        'SELECT status, removed_at FROM group_members WHERE group_id = ? AND user_id = ?',
         [groupId, currentUser.user_id]
       );
-      if (!membership || membership.status !== 'accepted') {
+      if (!membership || (membership.status !== 'accepted' && membership.status !== 'removed')) {
         return NextResponse.json({ error: 'You are not a member of this group' }, { status: 403 });
       }
 
+      const isRemoved = membership.status === 'removed';
+      const cutoff = isRemoved && membership.removed_at ? membership.removed_at : null;
+
       if (q) {
         const pattern = `%${q}%`;
-        const searchRows = await db.all(
-          `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
-           WHERE m.group_id = ? AND m.deleted_at IS NULL
-             AND (LOWER(m.content) LIKE LOWER(?) OR LOWER(COALESCE(m.attachment_name, '')) LIKE LOWER(?))
-           ORDER BY m.id DESC
-           LIMIT 30`,
-          [groupId, pattern, pattern]
-        );
+        const searchSql = cutoff
+          ? `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+             WHERE m.group_id = ? AND m.created_at <= ? AND m.deleted_at IS NULL
+               AND (LOWER(m.content) LIKE LOWER(?) OR LOWER(COALESCE(m.attachment_name, '')) LIKE LOWER(?))
+             ORDER BY m.id DESC
+             LIMIT 30`
+          : `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+             WHERE m.group_id = ? AND m.deleted_at IS NULL
+               AND (LOWER(m.content) LIKE LOWER(?) OR LOWER(COALESCE(m.attachment_name, '')) LIKE LOWER(?))
+             ORDER BY m.id DESC
+             LIMIT 30`;
+        const searchParamsList = cutoff ? [groupId, cutoff, pattern, pattern] : [groupId, pattern, pattern];
+        const searchRows = await db.all(searchSql, searchParamsList);
         const mapped = await attachReactionsToMessages(db, searchRows.map(mapMessageRow));
         return NextResponse.json({ messages: mapped, query: q });
       }
@@ -153,33 +159,50 @@ export async function GET(request) {
       const msgQuery =
         afterId > 0
           ? db.all(
-              `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
-               WHERE m.group_id = ? AND m.id > ?
-               ORDER BY m.id ASC
-               LIMIT ?`,
-              [groupId, afterId, limit]
+              cutoff
+                ? `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+                   WHERE m.group_id = ? AND m.id > ? AND m.created_at <= ?
+                   ORDER BY m.id ASC
+                   LIMIT ?`
+                : `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+                   WHERE m.group_id = ? AND m.id > ?
+                   ORDER BY m.id ASC
+                   LIMIT ?`,
+              cutoff ? [groupId, afterId, cutoff, limit] : [groupId, afterId, limit]
             )
           : beforeId > 0
             ? db.all(
-                `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
-                 WHERE m.group_id = ? AND m.id < ?
-                 ORDER BY m.id DESC
-                 LIMIT ?`,
-                [groupId, beforeId, limit]
+                cutoff
+                  ? `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+                     WHERE m.group_id = ? AND m.id < ? AND m.created_at <= ?
+                     ORDER BY m.id DESC
+                     LIMIT ?`
+                  : `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+                     WHERE m.group_id = ? AND m.id < ?
+                     ORDER BY m.id DESC
+                     LIMIT ?`,
+                cutoff ? [groupId, beforeId, cutoff, limit] : [groupId, beforeId, limit]
               )
             : db.all(
-                `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
-                 WHERE m.group_id = ?
-                 ORDER BY m.id DESC
-                 LIMIT ?`,
-                [groupId, limit]
+                cutoff
+                  ? `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+                     WHERE m.group_id = ? AND m.created_at <= ?
+                     ORDER BY m.id DESC
+                     LIMIT ?`
+                  : `SELECT ${MSG_SELECT_COLS} ${MSG_FROM_JOINS}
+                     WHERE m.group_id = ?
+                     ORDER BY m.id DESC
+                     LIMIT ?`,
+                cutoff ? [groupId, cutoff, limit] : [groupId, limit]
               );
 
       const [typingRows, groupReadRows, fetchedRows] = await Promise.all([
-        db.all(
-          'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ? AND user_id != ?',
-          [`group:${groupId}`, nowIso, currentUser.user_id]
-        ),
+        isRemoved
+          ? Promise.resolve([])
+          : db.all(
+              'SELECT user_id, display_name FROM typing_status WHERE conversation_key = ? AND expires_at > ? AND user_id != ?',
+              [`group:${groupId}`, nowIso, currentUser.user_id]
+            ),
         db.all(
           `SELECT cr.user_id, u.display_name, cr.last_read_id
            FROM conversation_reads cr
@@ -205,6 +228,8 @@ export async function GET(request) {
           hasMore: false,
           typingUsers,
           readReceipts,
+          membershipStatus: membership.status,
+          removedAt: membership.removed_at || null,
         });
       }
       const mapped = await attachReactionsToMessages(db, rows.reverse().map(mapMessageRow));
@@ -213,6 +238,8 @@ export async function GET(request) {
         hasMore: rows.length === limit,
         typingUsers,
         readReceipts,
+        membershipStatus: membership.status,
+        removedAt: membership.removed_at || null,
       });
     } else {
       const peer = await db.get('SELECT user_id FROM users WHERE user_id = ?', [dmWith]);

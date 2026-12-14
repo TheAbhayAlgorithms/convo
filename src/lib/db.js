@@ -85,14 +85,18 @@ function createPostgresAdapter(connectionString) {
           CREATE TABLE IF NOT EXISTS group_members (
             group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
             user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-            status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
+            status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected', 'removed')),
             role TEXT NOT NULL DEFAULT 'member',
             invited_by TEXT,
+            removed_at TEXT,
             created_at TEXT NOT NULL,
             PRIMARY KEY (group_id, user_id)
           );
 
           ALTER TABLE group_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+          ALTER TABLE group_members ADD COLUMN IF NOT EXISTS removed_at TEXT;
+          ALTER TABLE group_members DROP CONSTRAINT IF EXISTS group_members_status_check;
+          ALTER TABLE group_members ADD CONSTRAINT group_members_status_check CHECK (status IN ('pending', 'accepted', 'rejected', 'removed'));
           UPDATE group_members gm
           SET role = 'admin'
           FROM groups g
@@ -288,9 +292,10 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     CREATE TABLE IF NOT EXISTS group_members (
       group_id TEXT NOT NULL COLLATE NOCASE,
       user_id TEXT NOT NULL COLLATE NOCASE,
-      status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
+      status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected', 'removed')),
       role TEXT NOT NULL DEFAULT 'member',
       invited_by TEXT,
+      removed_at TEXT,
       created_at TEXT NOT NULL,
       PRIMARY KEY (group_id, user_id),
       FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
@@ -412,6 +417,35 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
         WHERE g.id = group_members.group_id AND g.created_by = group_members.user_id
       );
     `);
+  }
+  if (!gmCols.some((c) => c.name === 'removed_at')) {
+    db.exec('ALTER TABLE group_members ADD COLUMN removed_at TEXT;');
+  }
+  const gmSchemaRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'group_members'")
+    .get();
+  if (gmSchemaRow?.sql && !gmSchemaRow.sql.includes("'removed'")) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec(`
+      ALTER TABLE group_members RENAME TO _group_members_old;
+      CREATE TABLE group_members (
+        group_id TEXT NOT NULL COLLATE NOCASE,
+        user_id TEXT NOT NULL COLLATE NOCASE,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected', 'removed')),
+        role TEXT NOT NULL DEFAULT 'member',
+        invited_by TEXT,
+        removed_at TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (group_id, user_id),
+        FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+      );
+      INSERT INTO group_members (group_id, user_id, status, role, invited_by, removed_at, created_at)
+      SELECT group_id, user_id, status, role, invited_by, removed_at, created_at FROM _group_members_old;
+      DROP TABLE _group_members_old;
+      CREATE INDEX IF NOT EXISTS idx_group_members_user_status ON group_members(user_id, status, group_id);
+    `);
+    db.exec('PRAGMA foreign_keys = ON;');
   }
 
   return wrapSyncDatabase(db, 'sqlite');

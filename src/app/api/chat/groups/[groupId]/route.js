@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../../lib/db.js';
 import { requireUserFromRequest } from '../../../../../lib/auth.js';
+import {
+  broadcastRealtimeEvent,
+  getConversationScopeKey,
+  getRealtimeChannelName,
+  getUserRealtimeChannel,
+} from '../../../../../lib/realtime-server.js';
 
 export async function GET(request, context) {
   try {
@@ -25,7 +31,7 @@ export async function GET(request, context) {
     }
 
     const memberRows = await db.all(
-      `SELECT gm.user_id, u.display_name, u.avatar_updated_at, gm.role, gm.status, gm.created_at
+      `SELECT gm.user_id, u.display_name, gm.role, gm.status, gm.created_at
        FROM group_members gm
        JOIN users u ON u.user_id = gm.user_id
        WHERE gm.group_id = ? AND gm.status IN ('accepted', 'pending')
@@ -43,9 +49,7 @@ export async function GET(request, context) {
       members: memberRows.map((m) => ({
         userId: m.user_id,
         displayName: m.display_name,
-        avatarUrl: m.avatar_updated_at
-          ? `/api/chat/profile/avatar/${encodeURIComponent(m.user_id)}?v=${encodeURIComponent(m.avatar_updated_at)}`
-          : null,
+        avatarUrl: null,
         role: m.role || 'member',
         status: m.status,
         joinedAt: m.created_at,
@@ -100,9 +104,9 @@ export async function PATCH(request, context) {
             'INSERT INTO group_members (group_id, user_id, status, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
             [groupId, peer.user_id, 'pending', 'member', currentUser.user_id, now]
           );
-        } else if (existing.status === 'rejected') {
+        } else if (existing.status === 'rejected' || existing.status === 'removed') {
           await db.run(
-            'UPDATE group_members SET status = ?, invited_by = ?, created_at = ? WHERE group_id = ? AND user_id = ?',
+            'UPDATE group_members SET status = ?, invited_by = ?, created_at = ?, removed_at = NULL WHERE group_id = ? AND user_id = ?',
             ['pending', currentUser.user_id, now, groupId, peer.user_id]
           );
         }
@@ -125,6 +129,7 @@ export async function DELETE(request, context) {
 
     const { groupId } = await context.params;
     const { searchParams } = new URL(request.url);
+    const deleteGroup = searchParams.get('deleteGroup') === 'true';
     const targetId = (searchParams.get('userId') || currentUser.user_id).trim();
 
     const myMembership = await db.get(
@@ -133,6 +138,29 @@ export async function DELETE(request, context) {
     );
     if (!myMembership || myMembership.status !== 'accepted') {
       return NextResponse.json({ error: 'You are not a member of this group' }, { status: 403 });
+    }
+
+    if (deleteGroup) {
+      if (myMembership.role !== 'admin') {
+        return NextResponse.json({ error: 'Only group admins can delete this group' }, { status: 403 });
+      }
+      const memberRows = await db.all('SELECT user_id FROM group_members WHERE group_id = ?', [groupId]);
+      await db.run('DELETE FROM conversation_reads WHERE conversation_key = ?', [`group:${groupId}`]);
+      await db.run('DELETE FROM typing_status WHERE conversation_key = ?', [`group:${groupId}`]);
+      await db.run('DELETE FROM groups WHERE id = ?', [groupId]);
+
+      await Promise.all([
+        broadcastRealtimeEvent(
+          getRealtimeChannelName(getConversationScopeKey('group', groupId)),
+          'group_deleted',
+          { groupId }
+        ),
+        ...memberRows.map((m) =>
+          broadcastRealtimeEvent(getUserRealtimeChannel(m.user_id), 'group_deleted', { groupId })
+        ),
+      ]);
+
+      return NextResponse.json({ ok: true, deletedGroup: true });
     }
 
     const isSelfLeave = targetId.toLowerCase() === currentUser.user_id.toLowerCase();
@@ -148,7 +176,19 @@ export async function DELETE(request, context) {
       return NextResponse.json({ error: 'Member not found' }, { status: 404 });
     }
 
-    await db.run('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', [groupId, targetId]);
+    if (isSelfLeave) {
+      await db.run('DELETE FROM group_members WHERE group_id = ? AND user_id = ?', [groupId, targetId]);
+    } else {
+      const removedAt = new Date().toISOString();
+      await db.run(
+        "UPDATE group_members SET status = 'removed', role = 'member', removed_at = ? WHERE group_id = ? AND user_id = ?",
+        [removedAt, groupId, targetId]
+      );
+      await broadcastRealtimeEvent(getUserRealtimeChannel(targetId), 'group_member_removed', {
+        groupId,
+        removedAt,
+      });
+    }
 
     // If an admin left (or was removed) and no accepted admins remain, promote the longest-standing accepted member
     if (targetMembership.role === 'admin') {

@@ -102,6 +102,7 @@ export function createJsonDatabase(dbPath) {
             return state.groups.find((g) => eqNoCase(g.id, args[0]));
           }
           if (sql.startsWith('SELECT status FROM group_members WHERE group_id = ? AND user_id = ?') ||
+              sql.startsWith('SELECT status, removed_at FROM group_members WHERE group_id = ? AND user_id = ?') ||
               sql.startsWith('SELECT status, role FROM group_members WHERE group_id = ? AND user_id = ?') ||
               sql.startsWith('SELECT user_id, role FROM group_members WHERE group_id = ? AND user_id = ?')) {
             return state.group_members.find(
@@ -168,25 +169,32 @@ export function createJsonDatabase(dbPath) {
                 return { ...m, sender_name: sender ? sender.display_name : m.sender_id };
               });
           }
-          if (sql.includes('FROM groups g') && sql.includes("gm.status = 'accepted'")) {
+          if (sql.includes('FROM groups g') && (sql.includes("gm.status = 'accepted'") || sql.includes("gm.status IN ('accepted', 'removed')"))) {
             const [userId] = args;
             return state.groups
-              .filter((g) =>
-                state.group_members.some(
-                  (m) => eqNoCase(m.group_id, g.id) && eqNoCase(m.user_id, userId) && m.status === 'accepted'
-                )
-              )
-              .map((g) => ({
-                id: g.id,
-                name: g.name,
-                created_at: g.created_at,
-                member_count: state.group_members.filter(
-                  (m) => eqNoCase(m.group_id, g.id) && m.status === 'accepted'
-                ).length,
-                pending_count: state.group_members.filter(
-                  (m) => eqNoCase(m.group_id, g.id) && m.status === 'pending'
-                ).length,
-              }))
+              .map((g) => {
+                const gm = state.group_members.find(
+                  (m) =>
+                    eqNoCase(m.group_id, g.id) &&
+                    eqNoCase(m.user_id, userId) &&
+                    (m.status === 'accepted' || m.status === 'removed')
+                );
+                if (!gm) return null;
+                return {
+                  id: g.id,
+                  name: g.name,
+                  created_at: g.created_at,
+                  my_status: gm.status,
+                  removed_at: gm.removed_at || null,
+                  member_count: state.group_members.filter(
+                    (m) => eqNoCase(m.group_id, g.id) && m.status === 'accepted'
+                  ).length,
+                  pending_count: state.group_members.filter(
+                    (m) => eqNoCase(m.group_id, g.id) && m.status === 'pending'
+                  ).length,
+                };
+              })
+              .filter(Boolean)
               .sort((a, b) => b.created_at.localeCompare(a.created_at));
           }
           if (sql.startsWith('SELECT message_id, user_id, emoji FROM message_reactions WHERE message_id IN')) {
@@ -213,6 +221,11 @@ export function createJsonDatabase(dbPath) {
                 };
               })
               .sort((a, b) => a.created_at.localeCompare(b.created_at));
+          }
+          if (sql.includes('FROM group_members WHERE group_id = ?') && sql.startsWith('SELECT user_id FROM group_members')) {
+            return state.group_members
+              .filter((gm) => eqNoCase(gm.group_id, args[0]))
+              .map((gm) => ({ user_id: gm.user_id }));
           }
           if (sql.includes("FROM group_members WHERE group_id = ? AND status = 'accepted' AND role = 'admin'")) {
             return state.group_members.filter(
@@ -272,16 +285,21 @@ export function createJsonDatabase(dbPath) {
               .sort((a, b) => b.id - a.id)
               .slice(0, 200);
           }
-          if (sql.includes('FROM messages m') && sql.includes("WHERE gm.user_id = ? AND gm.status = 'accepted'") && sql.includes('m.content')) {
+          if (sql.includes('FROM messages m') && (sql.includes("WHERE gm.user_id = ? AND gm.status = 'accepted'") || sql.includes("WHERE gm.user_id = ? AND gm.status IN ('accepted', 'removed')")) && sql.includes('m.content')) {
             const [userId] = args;
             return state.messages
-              .filter(
-                (m) =>
-                  m.group_id &&
-                  state.group_members.some(
-                    (gm) => eqNoCase(gm.group_id, m.group_id) && eqNoCase(gm.user_id, userId) && gm.status === 'accepted'
-                  )
-              )
+              .filter((m) => {
+                if (!m.group_id) return false;
+                const gm = state.group_members.find(
+                  (member) =>
+                    eqNoCase(member.group_id, m.group_id) &&
+                    eqNoCase(member.user_id, userId) &&
+                    (member.status === 'accepted' || member.status === 'removed')
+                );
+                if (!gm) return false;
+                if (gm.status === 'removed' && gm.removed_at && m.created_at > gm.removed_at) return false;
+                return true;
+              })
               .sort((a, b) => b.id - a.id)
               .slice(0, 200)
               .map((m) => {
@@ -313,7 +331,10 @@ export function createJsonDatabase(dbPath) {
               .map((m) => ({ group_id: m.group_id, id: m.id }));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ? AND m.deleted_at IS NULL')) {
-            const [groupId, pattern] = args;
+            const hasCutoff = sql.includes('m.created_at <= ?');
+            const groupId = args[0];
+            const cutoff = hasCutoff ? args[1] : null;
+            const pattern = hasCutoff ? args[2] : args[1];
             const needle = String(pattern || '').replace(/%/g, '').toLowerCase();
             return state.messages
               .filter(
@@ -321,6 +342,7 @@ export function createJsonDatabase(dbPath) {
                   m.group_id &&
                   eqNoCase(m.group_id, groupId) &&
                   !m.deleted_at &&
+                  (!cutoff || m.created_at <= cutoff) &&
                   (String(m.content || '').toLowerCase().includes(needle) ||
                     String(m.attachment_name || '').toLowerCase().includes(needle))
               )
@@ -329,25 +351,53 @@ export function createJsonDatabase(dbPath) {
               .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ? AND m.id > ?')) {
-            const [groupId, afterId, limit] = args;
+            const hasCutoff = sql.includes('m.created_at <= ?');
+            const groupId = args[0];
+            const afterId = args[1];
+            const cutoff = hasCutoff ? args[2] : null;
+            const limit = hasCutoff ? args[3] : args[2];
             return state.messages
-              .filter((m) => m.group_id && eqNoCase(m.group_id, groupId) && m.id > afterId)
+              .filter(
+                (m) =>
+                  m.group_id &&
+                  eqNoCase(m.group_id, groupId) &&
+                  m.id > afterId &&
+                  (!cutoff || m.created_at <= cutoff)
+              )
               .sort((a, b) => a.id - b.id)
               .slice(0, limit)
               .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ? AND m.id < ?')) {
-            const [groupId, beforeId, limit] = args;
+            const hasCutoff = sql.includes('m.created_at <= ?');
+            const groupId = args[0];
+            const beforeId = args[1];
+            const cutoff = hasCutoff ? args[2] : null;
+            const limit = hasCutoff ? args[3] : args[2];
             return state.messages
-              .filter((m) => m.group_id && eqNoCase(m.group_id, groupId) && m.id < beforeId)
+              .filter(
+                (m) =>
+                  m.group_id &&
+                  eqNoCase(m.group_id, groupId) &&
+                  m.id < beforeId &&
+                  (!cutoff || m.created_at <= cutoff)
+              )
               .sort((a, b) => b.id - a.id)
               .slice(0, limit)
               .map((m) => hydrateMsg(state, m));
           }
           if (sql.includes('FROM messages m') && sql.includes('WHERE m.group_id = ?')) {
-            const [groupId, limit] = args;
+            const hasCutoff = sql.includes('m.created_at <= ?');
+            const groupId = args[0];
+            const cutoff = hasCutoff ? args[1] : null;
+            const limit = hasCutoff ? args[2] : args[1];
             return state.messages
-              .filter((m) => m.group_id && eqNoCase(m.group_id, groupId))
+              .filter(
+                (m) =>
+                  m.group_id &&
+                  eqNoCase(m.group_id, groupId) &&
+                  (!cutoff || m.created_at <= cutoff)
+              )
               .sort((a, b) => b.id - a.id)
               .slice(0, limit)
               .map((m) => hydrateMsg(state, m));
@@ -600,16 +650,52 @@ export function createJsonDatabase(dbPath) {
             persist();
             return { changes: g ? 1 : 0 };
           }
-          if (sql.startsWith('UPDATE group_members SET status = ?, invited_by = ?, created_at = ? WHERE group_id = ? AND user_id = ?')) {
+          if (sql.startsWith('UPDATE group_members SET status = ?, invited_by = ?, created_at = ?, removed_at = NULL WHERE group_id = ? AND user_id = ?') ||
+              sql.startsWith('UPDATE group_members SET status = ?, invited_by = ?, created_at = ? WHERE group_id = ? AND user_id = ?')) {
             const [status, invited_by, created_at, group_id, user_id] = args;
             const m = state.group_members.find((gm) => eqNoCase(gm.group_id, group_id) && eqNoCase(gm.user_id, user_id));
             if (m) {
               m.status = status;
               m.invited_by = invited_by;
               m.created_at = created_at;
+              m.removed_at = null;
             }
             persist();
             return { changes: m ? 1 : 0 };
+          }
+          if (sql.startsWith("UPDATE group_members SET status = 'removed', role = 'member', removed_at = ? WHERE group_id = ? AND user_id = ?")) {
+            const [removed_at, group_id, user_id] = args;
+            const m = state.group_members.find((gm) => eqNoCase(gm.group_id, group_id) && eqNoCase(gm.user_id, user_id));
+            if (m) {
+              m.status = 'removed';
+              m.role = 'member';
+              m.removed_at = removed_at;
+            }
+            persist();
+            return { changes: m ? 1 : 0 };
+          }
+          if (sql.startsWith('DELETE FROM groups WHERE id = ?')) {
+            const [groupId] = args;
+            const prevLen = state.groups.length;
+            state.groups = state.groups.filter((g) => !eqNoCase(g.id, groupId));
+            state.group_members = state.group_members.filter((gm) => !eqNoCase(gm.group_id, groupId));
+            state.messages = state.messages.filter((m) => !eqNoCase(m.group_id, groupId));
+            persist();
+            return { changes: prevLen - state.groups.length };
+          }
+          if (sql.startsWith('DELETE FROM conversation_reads WHERE conversation_key = ?')) {
+            state.conversation_reads = state.conversation_reads.filter(
+              (r) => !eqNoCase(r.conversation_key, args[0])
+            );
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('DELETE FROM typing_status WHERE conversation_key = ?')) {
+            state.typing_status = state.typing_status.filter(
+              (t) => !eqNoCase(t.conversation_key, args[0])
+            );
+            persist();
+            return { changes: 1 };
           }
           if (sql.startsWith('UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?')) {
             const [role, group_id, user_id] = args;

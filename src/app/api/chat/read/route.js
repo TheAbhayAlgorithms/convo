@@ -23,15 +23,17 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Valid conversationKey and lastReadId are required' }, { status: 400 });
     }
 
+    let isRemovedMember = false;
     if (conversationKey.startsWith('group:')) {
       const groupId = conversationKey.slice('group:'.length);
       const membership = await db.get(
         'SELECT status FROM group_members WHERE group_id = ? AND user_id = ?',
         [groupId, currentUser.user_id]
       );
-      if (!membership || membership.status !== 'accepted') {
+      if (!membership || (membership.status !== 'accepted' && membership.status !== 'removed')) {
         return NextResponse.json({ error: 'Not a member of this group' }, { status: 403 });
       }
+      isRemovedMember = membership.status === 'removed';
     } else if (!conversationKey.startsWith('dm:')) {
       return NextResponse.json({ error: 'Invalid conversationKey' }, { status: 400 });
     }
@@ -61,11 +63,13 @@ export async function POST(request) {
       ? getConversationScopeKey('group', conversationKey.slice('group:'.length))
       : getConversationScopeKey('dm', currentUser.user_id, conversationKey.slice('dm:'.length));
 
-    await broadcastRealtimeEvent(getRealtimeChannelName(scopeKey), 'read', {
-      userId: currentUser.user_id,
-      displayName: currentUser.display_name,
-      lastReadId: effectiveReadId,
-    });
+    if (!isRemovedMember) {
+      await broadcastRealtimeEvent(getRealtimeChannelName(scopeKey), 'read', {
+        userId: currentUser.user_id,
+        displayName: currentUser.display_name,
+        lastReadId: effectiveReadId,
+      });
+    }
 
     return NextResponse.json({ ok: true, lastReadId: effectiveReadId });
   } catch (err) {

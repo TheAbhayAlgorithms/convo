@@ -20,7 +20,7 @@ export async function GET(request, context) {
     }
 
     const att = await db.get(
-      'SELECT id, uploader_id, conversation_key, file_name, mime_type, size_bytes, data_base64 FROM attachments WHERE id = ?',
+      'SELECT id, uploader_id, conversation_key, file_name, mime_type, size_bytes, data_base64, created_at FROM attachments WHERE id = ?',
       [id]
     );
 
@@ -32,10 +32,15 @@ export async function GET(request, context) {
     if (convKey.startsWith('group:')) {
       const groupId = convKey.slice('group:'.length);
       const membership = await db.get(
-        'SELECT status FROM group_members WHERE group_id = ? AND user_id = ?',
+        'SELECT status, removed_at FROM group_members WHERE group_id = ? AND user_id = ?',
         [groupId, currentUser.user_id]
       );
-      if (!membership || membership.status !== 'accepted') {
+      const allowed =
+        membership &&
+        (membership.status === 'accepted' ||
+          (membership.status === 'removed' &&
+            (!membership.removed_at || !att.created_at || att.created_at <= membership.removed_at)));
+      if (!allowed) {
         return NextResponse.json({ error: 'Access denied' }, { status: 403 });
       }
     } else if (convKey.startsWith('dm:')) {

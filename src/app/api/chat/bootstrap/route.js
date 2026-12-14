@@ -50,15 +50,15 @@ export async function GET(request) {
         [currentUser.user_id, currentUser.user_id]
       ),
       db.all(
-        'SELECT user_id, display_name, last_seen_at, avatar_updated_at FROM users WHERE is_active = 1 ORDER BY display_name ASC'
+        'SELECT user_id, display_name, last_seen_at FROM users WHERE is_active = 1 ORDER BY display_name ASC'
       ),
       db.all(
-        `SELECT g.id, g.name, g.created_at,
+        `SELECT g.id, g.name, g.created_at, gm.status AS my_status, gm.removed_at,
           (SELECT COUNT(*) FROM group_members m2 WHERE m2.group_id = g.id AND m2.status = 'accepted') AS member_count,
           (SELECT COUNT(*) FROM group_members m3 WHERE m3.group_id = g.id AND m3.status = 'pending') AS pending_count
          FROM groups g
          JOIN group_members gm ON gm.group_id = g.id
-         WHERE gm.user_id = ? AND gm.status = 'accepted'
+         WHERE gm.user_id = ? AND gm.status IN ('accepted', 'removed')
          ORDER BY g.created_at DESC`,
         [currentUser.user_id]
       ),
@@ -67,7 +67,8 @@ export async function GET(request) {
          FROM messages m
          JOIN group_members gm ON gm.group_id = m.group_id
          JOIN users u ON u.user_id = m.sender_id
-         WHERE gm.user_id = ? AND gm.status = 'accepted'
+         WHERE gm.user_id = ? AND gm.status IN ('accepted', 'removed')
+           AND (gm.status != 'removed' OR gm.removed_at IS NULL OR m.created_at <= gm.removed_at)
          ORDER BY m.id DESC
          LIMIT 200`,
         [currentUser.user_id]
@@ -115,9 +116,7 @@ export async function GET(request) {
           userId: u.user_id,
           displayName: u.display_name,
           lastSeenAt: u.last_seen_at,
-          avatarUrl: u.avatar_updated_at
-            ? `/api/chat/profile/avatar/${encodeURIComponent(u.user_id)}?v=${encodeURIComponent(u.avatar_updated_at)}`
-            : null,
+          avatarUrl: null,
           online: u.user_id === currentUser.user_id ? true : isRecentlyOnline(u.last_seen_at),
           lastMessage: dmLastMap.get(key) || null,
           unreadCount: dmUnreadMap.get(key) || 0,
@@ -159,6 +158,8 @@ export async function GET(request) {
           name: g.name,
           memberCount: Number(g.member_count || 1),
           pendingCount: Number(g.pending_count || 0),
+          myStatus: g.my_status || 'accepted',
+          removedAt: g.removed_at || null,
           lastMessage: grpLastMap.get(gKey) || null,
           unreadCount: grpUnreadMap.get(gKey) || 0,
           lastReadId: readMap.get(`group:${gKey}`) || 0,
@@ -184,9 +185,7 @@ export async function GET(request) {
       user: {
         userId: currentUser.user_id,
         displayName: currentUser.display_name,
-        avatarUrl: meRow?.avatar_updated_at
-          ? `/api/chat/profile/avatar/${encodeURIComponent(currentUser.user_id)}?v=${encodeURIComponent(meRow.avatar_updated_at)}`
-          : null,
+        avatarUrl: null,
       },
       realtime: {
         enabled: isSupabaseRealtimeEnabled(),
