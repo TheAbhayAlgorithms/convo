@@ -197,28 +197,6 @@ function createPostgresAdapter(connectionString) {
             message TEXT NOT NULL,
             created_at TEXT NOT NULL
           );
-
-          CREATE TABLE IF NOT EXISTS call_signals (
-            id SERIAL PRIMARY KEY,
-            target_user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-            payload_json TEXT NOT NULL,
-            created_at TEXT NOT NULL
-          );
-          CREATE INDEX IF NOT EXISTS idx_call_signals_target ON call_signals(LOWER(target_user_id), id);
-
-          CREATE TABLE IF NOT EXISTS call_logs (
-            id SERIAL PRIMARY KEY,
-            call_id TEXT NOT NULL UNIQUE,
-            caller_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-            callee_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-            status TEXT NOT NULL CHECK (status IN ('ringing', 'connected', 'missed', 'declined', 'ended')),
-            started_at TEXT NOT NULL,
-            connected_at TEXT,
-            ended_at TEXT,
-            duration_seconds INTEGER NOT NULL DEFAULT 0
-          );
-          CREATE INDEX IF NOT EXISTS idx_call_logs_caller ON call_logs(LOWER(caller_id), id DESC);
-          CREATE INDEX IF NOT EXISTS idx_call_logs_callee ON call_logs(LOWER(callee_id), id DESC);
         `);
       })();
     }
@@ -431,31 +409,6 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       message TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-
-    CREATE TABLE IF NOT EXISTS call_signals (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      target_user_id TEXT NOT NULL COLLATE NOCASE,
-      payload_json TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (target_user_id) REFERENCES users(user_id) ON DELETE CASCADE
-    );
-    CREATE INDEX IF NOT EXISTS idx_call_signals_target ON call_signals(target_user_id, id);
-
-    CREATE TABLE IF NOT EXISTS call_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      call_id TEXT NOT NULL UNIQUE,
-      caller_id TEXT NOT NULL COLLATE NOCASE,
-      callee_id TEXT NOT NULL COLLATE NOCASE,
-      status TEXT NOT NULL CHECK (status IN ('ringing', 'connected', 'missed', 'declined', 'ended')),
-      started_at TEXT NOT NULL,
-      connected_at TEXT,
-      ended_at TEXT,
-      duration_seconds INTEGER NOT NULL DEFAULT 0,
-      FOREIGN KEY (caller_id) REFERENCES users(user_id) ON DELETE CASCADE,
-      FOREIGN KEY (callee_id) REFERENCES users(user_id) ON DELETE CASCADE
-    );
-    CREATE INDEX IF NOT EXISTS idx_call_logs_caller ON call_logs(caller_id, id DESC);
-    CREATE INDEX IF NOT EXISTS idx_call_logs_callee ON call_logs(callee_id, id DESC);
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all();
