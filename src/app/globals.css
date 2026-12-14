@@ -993,18 +993,37 @@ select:focus-visible,
 }
 
 @media (max-width: 767px) {
+  .auth-showcase-card,
+  .auth-card {
+    padding: 24px 20px;
+    border-radius: 22px;
+  }
+
+  .chat-header {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
+    gap: 6px;
+  }
+
   .chat-header .icon-circle-btn,
   .chat-header .mobile-menu-btn {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
     background: transparent;
     border-color: transparent;
   }
 
+  .chat-header-actions {
+    gap: 4px;
+  }
+
+  .voice-call-overlay {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+
   .msg-row {
-    max-width: 78%;
+    max-width: 82%;
   }
 
   .composer {
@@ -2992,9 +3011,22 @@ th {
     transform: none;
     width: 100%;
     height: 100%;
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
     background: var(--bg-canvas);
+    border-right: none;
     display: flex;
+  }
+
+  .sidebar-header {
+    padding: 12px 14px 6px;
+  }
+
+  .sidebar-header .icon-circle-btn,
+  .sidebar-header .theme-toggle {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
   }
 
   .chat-layout[data-mobile-view="list"] .chat-main {
@@ -3045,7 +3077,6 @@ th {
 
   .emoji-btn,
   .composer .btn,
-  .theme-toggle,
   .create-group-btn,
   .suggestion-pill,
   .sidebar-footer .btn {
@@ -4685,18 +4716,37 @@ select:focus-visible,
 }
 
 @media (max-width: 767px) {
+  .auth-showcase-card,
+  .auth-card {
+    padding: 24px 20px;
+    border-radius: 22px;
+  }
+
+  .chat-header {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
+    gap: 6px;
+  }
+
   .chat-header .icon-circle-btn,
   .chat-header .mobile-menu-btn {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
     background: transparent;
     border-color: transparent;
   }
 
+  .chat-header-actions {
+    gap: 4px;
+  }
+
+  .voice-call-overlay {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+
   .msg-row {
-    max-width: 78%;
+    max-width: 82%;
   }
 
   .composer {
