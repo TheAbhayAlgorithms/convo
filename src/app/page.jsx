@@ -279,6 +279,8 @@ export default function HomePage() {
   const callAesKeyRef = useRef(null);
   const callKeyPairRef = useRef(null);
   const pendingIceRef = useRef([]);
+  const lastCallSignalIdRef = useRef(0);
+  const processedCallSignalsRef = useRef(new Set());
   const userMenuRef = useRef(null);
   const headerMenuRef = useRef(null);
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
@@ -435,13 +437,28 @@ export default function HomePage() {
     try {
       const reg = await navigator.serviceWorker.ready;
       if (!reg?.pushManager) return;
+      const { publicKey } = await api('/api/chat/push');
+      if (!publicKey) return;
+      const expectedBytes = urlBase64ToUint8Array(publicKey);
+
       let sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const existingKey = sub.options?.applicationServerKey
+          ? new Uint8Array(sub.options.applicationServerKey)
+          : null;
+        const matches =
+          existingKey &&
+          existingKey.length === expectedBytes.length &&
+          existingKey.every((b, idx) => b === expectedBytes[idx]);
+        if (!matches) {
+          await sub.unsubscribe().catch(() => {});
+          sub = null;
+        }
+      }
       if (!sub) {
-        const { publicKey } = await api('/api/chat/push');
-        if (!publicKey) return;
         sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
+          applicationServerKey: expectedBytes,
         });
       }
       const json = sub.toJSON();
@@ -1053,6 +1070,32 @@ export default function HomePage() {
   return () => clearInterval(typingSweepTimerRef.current);
   }, [realtimeInfo.enabled]);
 
+  // Poll pending call signals so voice calls work reliably even without Realtime or if a packet drops
+  useEffect(() => {
+    if (!user?.userId) return;
+    let active = true;
+    const intervalMs = callState && callState.status !== 'connected' ? 900 : 2500;
+    const pollCalls = async () => {
+      try {
+        const data = await api(`/api/chat/call?afterId=${lastCallSignalIdRef.current}`);
+        if (!active) return;
+        if (typeof data.lastId === 'number' && data.lastId > lastCallSignalIdRef.current) {
+          lastCallSignalIdRef.current = data.lastId;
+        }
+        for (const sig of data.signals || []) {
+          handleCallSignalRef.current?.(sig);
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+    const timer = setInterval(pollCalls, intervalMs);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [user?.userId, callState?.status]);
+
   // Smart sync: presence heartbeat (10s) when Realtime is active, or 1.5s incremental fallback when Realtime is not configured
   useEffect(() => {
     if (!user?.userId) return;
@@ -1322,6 +1365,7 @@ export default function HomePage() {
       const keyPair = await generateCallE2eeKeyPair().catch(() => null);
       callKeyPairRef.current = keyPair;
 
+      const useInsertable = supportsEncodedAudioE2EE();
       const pc = createPeerConnection(peer.userId, callId);
       for (const track of stream.getAudioTracks()) {
         const sender = pc.addTrack(track, stream);
@@ -1336,6 +1380,7 @@ export default function HomePage() {
         callId,
         sdp: pc.localDescription,
         e2eePubKey: keyPair?.publicJwk || null,
+        e2eeInsertable: useInsertable,
       });
     } catch (err) {
       cleanupCall();
@@ -1353,16 +1398,21 @@ export default function HomePage() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       localStreamRef.current = stream;
 
+      const useInsertable = supportsEncodedAudioE2EE() && Boolean(curr.peerInsertable);
       const keyPair = await generateCallE2eeKeyPair().catch(() => null);
       callKeyPairRef.current = keyPair;
-      if (keyPair?.privateKey && curr.peerPubKey) {
+      if (useInsertable && keyPair?.privateKey && curr.peerPubKey) {
         callAesKeyRef.current = await deriveCallAesKey(keyPair.privateKey, curr.peerPubKey).catch(() => null);
+      } else {
+        callAesKeyRef.current = null;
       }
 
       const pc = createPeerConnection(curr.peerId, curr.callId);
       for (const track of stream.getAudioTracks()) {
         const sender = pc.addTrack(track, stream);
-        attachSenderE2EE(sender, () => callAesKeyRef.current);
+        if (useInsertable) {
+          attachSenderE2EE(sender, () => callAesKeyRef.current);
+        }
       }
 
       await pc.setRemoteDescription(new RTCSessionDescription(curr.offerSdp));
@@ -1379,6 +1429,7 @@ export default function HomePage() {
         callId: curr.callId,
         sdp: pc.localDescription,
         e2eePubKey: keyPair?.publicJwk || null,
+        e2eeInsertable: useInsertable,
       });
     } catch (err) {
       await sendCallSignal({
@@ -1415,12 +1466,22 @@ export default function HomePage() {
 
   const handleCallSignalRef = useRef(null);
   handleCallSignalRef.current = async (payload) => {
-    const { callId, type, fromUserId, fromDisplayName, sdp, candidate, e2eePubKey } = payload || {};
+    const { id: signalId, callId, type, fromUserId, fromDisplayName, sdp, candidate, e2eePubKey, e2eeInsertable } = payload || {};
     if (!callId || !type || !fromUserId) return;
+    if (signalId) {
+      if (processedCallSignalsRef.current.has(signalId)) return;
+      processedCallSignalsRef.current.add(signalId);
+      if (processedCallSignalsRef.current.size > 200) {
+        const first = processedCallSignalsRef.current.values().next().value;
+        processedCallSignalsRef.current.delete(first);
+      }
+    }
 
     if (type === 'offer') {
       if (callStateRef.current) {
-        sendCallSignal({ type: 'busy', targetUserId: fromUserId, callId }).catch(() => {});
+        if (callStateRef.current.callId !== callId) {
+          sendCallSignal({ type: 'busy', targetUserId: fromUserId, callId }).catch(() => {});
+        }
         return;
       }
       const nextState = {
@@ -1430,6 +1491,7 @@ export default function HomePage() {
         status: 'ringing',
         offerSdp: sdp,
         peerPubKey: e2eePubKey || null,
+        peerInsertable: Boolean(e2eeInsertable),
       };
       callStateRef.current = nextState;
       setCallState(nextState);
@@ -1441,8 +1503,10 @@ export default function HomePage() {
 
     if (type === 'answer') {
       try {
-        if (callKeyPairRef.current?.privateKey && e2eePubKey) {
+        if (e2eeInsertable && supportsEncodedAudioE2EE() && callKeyPairRef.current?.privateKey && e2eePubKey) {
           callAesKeyRef.current = await deriveCallAesKey(callKeyPairRef.current.privateKey, e2eePubKey).catch(() => null);
+        } else {
+          callAesKeyRef.current = null;
         }
         if (pcRef.current && sdp) {
           await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -2267,16 +2331,18 @@ export default function HomePage() {
                 </svg>
               </button>
             ) : notifStatus === 'granted' ? (
-              <span
+              <button
+                type="button"
                 className="icon-circle-btn active"
-                title="Notifications enabled"
+                onClick={ensurePushSubscription}
+                title="Notifications enabled (tap to sync)"
                 aria-label="Notifications enabled"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
                   <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                 </svg>
-              </span>
+              </button>
             ) : notifStatus === 'denied' ? (
               <span
                 className="icon-circle-btn"
@@ -3190,6 +3256,17 @@ export default function HomePage() {
       </main>
 
       <audio ref={remoteAudioRef} autoPlay playsInline muted={callSpeakerMuted} style={{ display: 'none' }} />
+
+      {!callState && callError ? (
+        <div className="voice-call-overlay" role="alert">
+          <div className="voice-call-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span className="voice-call-error">{callError}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCallError('')}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {callState ? (
         <div className="voice-call-overlay" role="dialog" aria-label="Voice call">

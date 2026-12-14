@@ -39,6 +39,7 @@ export function createJsonDatabase(dbPath) {
     group_members: [],
     push_subscriptions: [],
     announcements: [],
+    call_signals: [],
     conversation_reads: [],
     typing_status: [],
     attachments: [],
@@ -207,6 +208,15 @@ export function createJsonDatabase(dbPath) {
           }
           if (sql.includes('FROM push_subscriptions WHERE user_id = ?')) {
             return (state.push_subscriptions || []).filter((s) => eqNoCase(s.user_id, args[0]));
+          }
+          if (sql.includes('FROM call_signals')) {
+            const [targetUserId, afterId, cutoff] = args;
+            return (state.call_signals || []).filter(
+              (s) =>
+                eqNoCase(s.target_user_id, targetUserId) &&
+                s.id > Number(afterId || 0) &&
+                (!cutoff || s.created_at >= cutoff)
+            );
           }
           if (sql.includes('FROM announcements ORDER BY id DESC LIMIT 1')) {
             const list = state.announcements || [];
@@ -719,6 +729,23 @@ export function createJsonDatabase(dbPath) {
             state.push_subscriptions = (state.push_subscriptions || []).filter(
               (s) => s.endpoint !== args[0]
             );
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('INSERT INTO call_signals')) {
+            const [target_user_id, payload_json, created_at] = args;
+            state.call_signals = state.call_signals || [];
+            const id = (state.call_signals[state.call_signals.length - 1]?.id || 0) + 1;
+            state.call_signals.push({ id, target_user_id, payload_json, created_at });
+            if (state.call_signals.length > 200) {
+              state.call_signals = state.call_signals.slice(-200);
+            }
+            persist();
+            return { changes: 1, lastInsertRowid: id };
+          }
+          if (sql.startsWith('DELETE FROM call_signals')) {
+            const [cutoff] = args;
+            state.call_signals = (state.call_signals || []).filter((s) => s.created_at >= cutoff);
             persist();
             return { changes: 1 };
           }

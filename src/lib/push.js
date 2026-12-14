@@ -49,9 +49,9 @@ export async function sendWebPushToUsers(db, userIds, payload) {
   const { publicKey, privateKey, subject } = getVapidConfig();
   if (!publicKey || !privateKey) return;
 
-  const placeholders = uniqueIds.map(() => '?').join(', ');
+  const placeholders = uniqueIds.map(() => 'LOWER(?)').join(', ');
   const subs = await db.all(
-    `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id IN (${placeholders})`,
+    `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE LOWER(user_id) IN (${placeholders})`,
     uniqueIds
   );
   if (!subs || subs.length === 0) return;
