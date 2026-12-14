@@ -1384,7 +1384,12 @@ export default function HomePage() {
       });
     } catch (err) {
       cleanupCall();
-      setCallError(err?.message || 'Unable to start voice call');
+      const isDenied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || /denied|permission/i.test(err?.message || '');
+      setCallError(
+        isDenied
+          ? 'Microphone permission denied. Allow Microphone in Phone Settings → Apps → Chrome / Convo → Permissions (or browser site settings).'
+          : err?.message || 'Unable to start voice call'
+      );
     }
   };
 
@@ -1438,7 +1443,12 @@ export default function HomePage() {
         callId: curr.callId,
       }).catch(() => {});
       cleanupCall();
-      setCallError(err?.message || 'Unable to accept call');
+      const isDenied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || /denied|permission/i.test(err?.message || '');
+      setCallError(
+        isDenied
+          ? 'Microphone permission denied. Allow Microphone in Phone Settings → Apps → Chrome / Convo → Permissions (or browser site settings).'
+          : err?.message || 'Unable to accept call'
+      );
     }
   };
 

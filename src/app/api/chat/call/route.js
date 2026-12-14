@@ -89,6 +89,57 @@ export async function POST(request) {
     );
     const signalWithId = { id: Number(inserted.lastInsertRowid || 0), ...signalPayload };
 
+    if (type === 'offer') {
+      await db
+        .run(
+          'INSERT INTO call_logs (call_id, caller_id, callee_id, status, started_at) VALUES (?, ?, ?, ?, ?)',
+          [callId, currentUser.user_id, peer.user_id, 'ringing', now]
+        )
+        .catch(() => {});
+    } else if (type === 'answer') {
+      await db
+        .run('UPDATE call_logs SET status = ?, connected_at = ? WHERE call_id = ?', [
+          'connected',
+          now,
+          callId,
+        ])
+        .catch(() => {});
+    } else if (type === 'reject' || type === 'busy') {
+      await db
+        .run('UPDATE call_logs SET status = ?, ended_at = ? WHERE call_id = ?', [
+          'declined',
+          now,
+          callId,
+        ])
+        .catch(() => {});
+    } else if (type === 'hangup') {
+      const existingLog = await db
+        .get('SELECT status, connected_at FROM call_logs WHERE call_id = ?', [callId])
+        .catch(() => null);
+      if (existingLog) {
+        if (existingLog.status === 'connected' && existingLog.connected_at) {
+          const secs = Math.max(
+            0,
+            Math.round((new Date(now).getTime() - new Date(existingLog.connected_at).getTime()) / 1000)
+          );
+          await db
+            .run(
+              'UPDATE call_logs SET status = ?, ended_at = ?, duration_seconds = ? WHERE call_id = ?',
+              ['ended', now, secs, callId]
+            )
+            .catch(() => {});
+        } else if (existingLog.status === 'ringing') {
+          await db
+            .run('UPDATE call_logs SET status = ?, ended_at = ? WHERE call_id = ?', [
+              'missed',
+              now,
+              callId,
+            ])
+            .catch(() => {});
+        }
+      }
+    }
+
     await Promise.allSettled([
       db.run('DELETE FROM call_signals WHERE created_at < ?', [pruneBefore]),
       broadcastRealtimeEvent(getUserRealtimeChannel(peer.user_id), 'call_signal', signalWithId),
