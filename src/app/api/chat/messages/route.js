@@ -341,6 +341,13 @@ export async function POST(request) {
     const content = typeof body?.content === 'string' ? body.content.trim() : '';
     const attachmentId = typeof body?.attachmentId === 'string' ? body.attachmentId.trim() : '';
 
+    const groupId = typeof body?.groupId === 'string' ? body.groupId.trim() : '';
+    const recipientId = typeof body?.recipientId === 'string' ? body.recipientId.trim() : '';
+    const replyToIdRaw = Number.parseInt(body?.replyToId, 10) || 0;
+    if (!groupId && !recipientId) {
+      return NextResponse.json({ error: 'Provide groupId or recipientId' }, { status: 400 });
+    }
+
     let attName = null;
     let attType = null;
     if (attachmentId) {
@@ -351,19 +358,18 @@ export async function POST(request) {
       if (!att) {
         return NextResponse.json({ error: 'Attachment not found' }, { status: 404 });
       }
+      const expectedKey = groupId
+        ? `group:${groupId.toLowerCase()}`
+        : `dm:${[currentUser.user_id.toLowerCase(), recipientId.toLowerCase()].sort().join(':')}`;
+      if (String(att.conversation_key || '').toLowerCase() !== expectedKey) {
+        return NextResponse.json({ error: 'Attachment does not belong to this conversation' }, { status: 403 });
+      }
       attName = att.file_name;
       attType = att.mime_type;
     }
 
     if ((!content && !attachmentId) || content.length > 2000) {
       return NextResponse.json({ error: 'Provide a message or attachment (max 2000 chars)' }, { status: 400 });
-    }
-
-    const groupId = typeof body?.groupId === 'string' ? body.groupId.trim() : '';
-    const recipientId = typeof body?.recipientId === 'string' ? body.recipientId.trim() : '';
-    const replyToIdRaw = Number.parseInt(body?.replyToId, 10) || 0;
-    if (!groupId && !recipientId) {
-      return NextResponse.json({ error: 'Provide groupId or recipientId' }, { status: 400 });
     }
 
     const createdAt = new Date().toISOString();
