@@ -240,6 +240,10 @@ export default function HomePage() {
   const composerRef = useRef(null);
   const messagesContainerRef = useRef(null);
   const activeTargetRef = useRef(null);
+  const mobileViewRef = useRef('list');
+  mobileViewRef.current = mobileView;
+  const groupsRef = useRef([]);
+  groupsRef.current = groups;
   const lastSyncedIdRef = useRef(0);
   const pollInFlightRef = useRef(false);
   const lastTypingSentRef = useRef(0);
@@ -280,9 +284,19 @@ export default function HomePage() {
     });
   }, []);
 
+  const isTargetOpenAndVisible = useCallback((target) => {
+    if (!target) return false;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+    if (typeof window !== 'undefined' && window.innerWidth <= 767 && mobileViewRef.current !== 'chat') {
+      return false;
+    }
+    const curr = activeTargetRef.current;
+    return Boolean(curr && curr.type === target.type && curr.id === target.id);
+  }, []);
+
   const markTargetRead = useCallback((uid, target, maxId) => {
     if (!uid || !target || !maxId) return;
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (!isTargetOpenAndVisible(target)) return;
     const key = `${target.type}:${target.id}`;
     setUnreadMap((prev) => {
       if (!prev[key]) return prev;
@@ -297,7 +311,7 @@ export default function HomePage() {
         body: JSON.stringify({ conversationKey: key, lastReadId: maxId }),
       }).catch(() => {});
     }, 350);
-  }, []);
+  }, [isTargetOpenAndVisible]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -307,11 +321,37 @@ export default function HomePage() {
     }
   }, []);
 
-  // Register static-only PWA service worker & listen for install prompt
+  // Register static-only PWA service worker & listen for install prompt & notification clicks
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let onSwMessage = null;
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
+      onSwMessage = (event) => {
+        if (event.data?.type === 'NOTIFICATION_CLICK' && event.data?.target) {
+          const target = event.data.target;
+          if (window.innerWidth <= 767) {
+            mobileViewRef.current = 'chat';
+            setMobileView('chat');
+          }
+          activeTargetRef.current = target;
+          setActiveTarget(target);
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    const params = new URLSearchParams(window.location.search);
+    const tType = params.get('targetType');
+    const tId = params.get('targetId');
+    if ((tType === 'group' || tType === 'dm') && tId) {
+      const target = { type: tType, id: tId };
+      if (window.innerWidth <= 767) {
+        mobileViewRef.current = 'chat';
+        setMobileView('chat');
+      }
+      activeTargetRef.current = target;
+      setActiveTarget(target);
+      window.history.replaceState({}, '', '/');
     }
     const onBeforeInstall = (e) => {
       e.preventDefault();
@@ -323,6 +363,9 @@ export default function HomePage() {
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
     return () => {
+      if (onSwMessage && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onInstalled);
     };
@@ -346,21 +389,44 @@ export default function HomePage() {
     if (Notification.permission !== 'granted') return;
     if (notifiedIdsRef.current.has(msgId)) return;
     notifiedIdsRef.current.add(msgId);
-    try {
-      const n = new Notification(title, {
-        body,
-        icon: '/icon-192.png',
-        badge: '/notification-badge.png',
-        tag: `${target.type}:${target.id}`,
-      });
-      n.onclick = () => {
-        window.focus();
-        setActiveTarget(target);
-        setMobileView('chat');
-        n.close();
-      };
-    } catch {
-      // Ignore environments where Notification constructor is restricted
+    const options = {
+      body,
+      icon: '/icon-192.png',
+      badge: '/notification-badge.png',
+      tag: `${target.type}:${target.id}`,
+      renotify: true,
+      data: { target },
+    };
+    const showFallback = () => {
+      try {
+        const n = new Notification(title, options);
+        n.onclick = () => {
+          window.focus();
+          if (window.innerWidth <= 767) {
+            mobileViewRef.current = 'chat';
+            setMobileView('chat');
+          }
+          activeTargetRef.current = target;
+          setActiveTarget(target);
+          n.close();
+        };
+      } catch {
+        // Ignore environments where Notification constructor is restricted
+      }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then((reg) => {
+          if (reg && typeof reg.showNotification === 'function') {
+            return reg.showNotification(title, options);
+          }
+          showFallback();
+        })
+        .catch(() => {
+          showFallback();
+        });
+    } else {
+      showFallback();
     }
   }, []);
 
@@ -389,8 +455,6 @@ export default function HomePage() {
 
     const peers = data.users.filter((u) => u.userId !== data.user.userId);
     const acceptedGroups = data.groups || [];
-    const curr = activeTargetRef.current;
-    const isTabVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
     const myIdLower = data.user.userId.toLowerCase();
 
     if (!bootstrapInitializedRef.current) {
@@ -405,8 +469,7 @@ export default function HomePage() {
       for (const g of acceptedGroups) {
         const lm = g.lastMessage;
         if (!lm || String(lm.senderId).toLowerCase() === myIdLower) continue;
-        const isOpenAndVisible = isTabVisible && curr?.type === 'group' && curr.id === g.id;
-        if (!isOpenAndVisible) {
+        if (!isTargetOpenAndVisible({ type: 'group', id: g.id })) {
           fireNotification(
             lm.id,
             g.name,
@@ -418,8 +481,7 @@ export default function HomePage() {
       for (const u of peers) {
         const lm = u.lastMessage;
         if (!lm || String(lm.senderId).toLowerCase() === myIdLower) continue;
-        const isOpenAndVisible = isTabVisible && curr?.type === 'dm' && curr.id === u.userId;
-        if (!isOpenAndVisible) {
+        if (!isTargetOpenAndVisible({ type: 'dm', id: u.userId })) {
           fireNotification(
             lm.id,
             u.displayName,
@@ -433,25 +495,27 @@ export default function HomePage() {
     const nextUnread = {};
     for (const g of acceptedGroups) {
       const key = `group:${g.id}`;
-      if (curr?.type === 'group' && curr.id === g.id && isTabVisible) continue;
+      if (isTargetOpenAndVisible({ type: 'group', id: g.id })) continue;
       if (g.unreadCount > 0) nextUnread[key] = g.unreadCount;
     }
     for (const u of peers) {
       const key = `dm:${u.userId}`;
-      if (curr?.type === 'dm' && curr.id === u.userId && isTabVisible) continue;
+      if (isTargetOpenAndVisible({ type: 'dm', id: u.userId })) continue;
       if (u.unreadCount > 0) nextUnread[key] = u.unreadCount;
     }
     setUnreadMap(nextUnread);
 
+    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 767;
     setActiveTarget((prev) => {
       if (prev?.type === 'group' && acceptedGroups.some((g) => g.id === prev.id)) return prev;
       if (prev?.type === 'dm' && peers.some((p) => p.userId === prev.id)) return prev;
+      if (isMobile) return null;
       if (acceptedGroups.length > 0) return { type: 'group', id: acceptedGroups[0].id };
       if (peers.length > 0) return { type: 'dm', id: peers[0].userId };
       return null;
     });
     return data;
-  }, [fireNotification]);
+  }, [fireNotification, isTargetOpenAndVisible]);
 
   const loadMessages = useCallback(async (target, mode = 'initial') => {
     if (!target) {
@@ -523,15 +587,19 @@ export default function HomePage() {
 
         setMessages((prev) => mergeAndSortMessages(prev, incoming));
 
-        if (user?.userId && document.visibilityState === 'visible') {
+        if (user?.userId && isTargetOpenAndVisible(target)) {
           markTargetRead(user.userId, target, maxId);
-        } else if (user?.userId && document.visibilityState !== 'visible') {
+        } else if (user?.userId && !isTargetOpenAndVisible(target)) {
           const myIdLower = user.userId.toLowerCase();
           for (const m of incoming) {
             if (String(m.senderId).toLowerCase() !== myIdLower) {
+              const title =
+                target.type === 'group'
+                  ? groupsRef.current.find((g) => g.id === target.id)?.name || target.id
+                  : m.senderName || m.senderId;
               fireNotification(
                 m.id,
-                m.senderName || m.senderId,
+                title,
                 m.content || (m.attachment?.mimeType?.startsWith('image/') ? 'Photo' : m.attachment?.name || 'File'),
                 target
               );
@@ -551,7 +619,7 @@ export default function HomePage() {
         lastSyncedIdRef.current = maxId;
         setHasMoreMessages(Boolean(data.hasMore));
         setMessages(mergeAndSortMessages([], incoming));
-        if (user?.userId && maxId > 0 && document.visibilityState === 'visible') {
+        if (user?.userId && maxId > 0 && isTargetOpenAndVisible(target)) {
           markTargetRead(user.userId, target, maxId);
         }
         scrollToBottom();
@@ -560,7 +628,7 @@ export default function HomePage() {
       setLoadingMessages(false);
       setLoadingOlder(false);
     }
-  }, [scrollToBottom, markTargetRead, fireNotification, user?.userId, realtimeInfo.enabled]);
+  }, [scrollToBottom, markTargetRead, fireNotification, isTargetOpenAndVisible, user?.userId, realtimeInfo.enabled]);
 
   useEffect(() => {
     let active = true;
@@ -609,9 +677,7 @@ export default function HomePage() {
   const applySidebarMessage = useCallback(
     ({ targetType, targetId, message }) => {
       if (!message) return;
-      const curr = activeTargetRef.current;
-      const isTabVisible = typeof document !== 'undefined' && document.visibilityState === 'visible';
-      const isOpen = isTabVisible && curr?.type === targetType && curr?.id === targetId;
+      const isOpen = isTargetOpenAndVisible({ type: targetType, id: targetId });
       const myIdLower = (user?.userId || '').toLowerCase();
       const isFromMe = String(message.senderId || '').toLowerCase() === myIdLower;
 
@@ -663,15 +729,19 @@ export default function HomePage() {
       if (!isFromMe && !isOpen) {
         const key = `${targetType}:${targetId}`;
         setUnreadMap((prev) => ({ ...prev, [key]: (prev[key] || 0) + 1 }));
+        const notifTitle =
+          targetType === 'group'
+            ? groupsRef.current.find((g) => g.id === targetId)?.name || targetId
+            : message.senderName || message.senderId;
         fireNotification(
           message.id,
-          targetType === 'group' ? targetId : message.senderName || message.senderId,
+          notifTitle,
           formatPreviewText(preview, user?.userId || '', targetType === 'group'),
           { type: targetType, id: targetId }
         );
       }
     },
-    [user?.userId, fireNotification]
+    [user?.userId, fireNotification, isTargetOpenAndVisible]
   );
 
   // One Supabase Realtime subscription for sidebar updates
@@ -684,6 +754,21 @@ export default function HomePage() {
       .channel(realtimeInfo.userChannel)
       .on('broadcast', { event: 'sidebar_message' }, ({ payload }) => {
         if (payload) applySidebarMessage(payload);
+      })
+      .on('broadcast', { event: 'group_deleted' }, ({ payload }) => {
+        if (payload?.groupId && activeTargetRef.current?.type === 'group' && activeTargetRef.current.id === payload.groupId) {
+          setActiveTarget(null);
+          setGroupInfoOpen(false);
+          setGroupInfo(null);
+          if (typeof window !== 'undefined' && window.innerWidth <= 767) {
+            mobileViewRef.current = 'list';
+            setMobileView('list');
+          }
+        }
+        loadBootstrap().catch(() => {});
+      })
+      .on('broadcast', { event: 'group_member_removed' }, () => {
+        loadBootstrap().catch(() => {});
       })
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -704,7 +789,9 @@ export default function HomePage() {
   const activeConvChannelName = useMemo(() => {
     if (!activeTarget) return null;
     if (activeTarget.type === 'group') {
-      return groups.find((g) => g.id === activeTarget.id)?.realtimeChannel || null;
+      const grp = groups.find((g) => g.id === activeTarget.id);
+      if (!grp || grp.myStatus === 'removed') return null;
+      return grp.realtimeChannel || null;
     }
     return users.find((u) => u.userId === activeTarget.id)?.realtimeChannel || null;
   }, [activeTarget, groups, users]);
@@ -727,12 +814,16 @@ export default function HomePage() {
         setMessages((prev) => mergeAndSortMessages(prev, [msg]));
 
         if (String(msg.senderId || '').toLowerCase() !== myIdLower) {
-          if (document.visibilityState === 'visible') {
+          if (isTargetOpenAndVisible(targetSnapshot)) {
             markTargetRead(user.userId, targetSnapshot, msg.id);
           } else {
+            const title =
+              targetSnapshot.type === 'group'
+                ? groupsRef.current.find((g) => g.id === targetSnapshot.id)?.name || targetSnapshot.id
+                : msg.senderName || msg.senderId;
             fireNotification(
               msg.id,
-              msg.senderName || msg.senderId,
+              title,
               msg.content || (msg.attachment?.mimeType?.startsWith('image/') ? 'Photo' : msg.attachment?.name || 'File'),
               targetSnapshot
             );
@@ -917,7 +1008,7 @@ export default function HomePage() {
     const onVisChange = () => {
       if (document.visibilityState === 'visible') {
         syncNow();
-        if (activeTargetRef.current && lastSyncedIdRef.current > 0) {
+        if (activeTargetRef.current && lastSyncedIdRef.current > 0 && isTargetOpenAndVisible(activeTargetRef.current)) {
           markTargetRead(user.userId, activeTargetRef.current, lastSyncedIdRef.current);
         }
       }
@@ -936,7 +1027,12 @@ export default function HomePage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPopState = () => {
+      mobileViewRef.current = 'list';
       setMobileView('list');
+      if (window.innerWidth <= 767) {
+        activeTargetRef.current = null;
+        setActiveTarget(null);
+      }
     };
     window.addEventListener('popstate', onPopState);
   return () => window.removeEventListener('popstate', onPopState);
@@ -1018,20 +1114,28 @@ export default function HomePage() {
   };
 
   const handleSelectTarget = (type, id) => {
-    setActiveTarget({ type, id });
-    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-      if (mobileView !== 'chat') {
+    const nextTarget = { type, id };
+    if (typeof window !== 'undefined' && window.innerWidth <= 767) {
+      if (mobileViewRef.current !== 'chat') {
         window.history.pushState({ senditView: 'chat' }, '');
       }
+      mobileViewRef.current = 'chat';
       setMobileView('chat');
     }
+    activeTargetRef.current = nextTarget;
+    setActiveTarget(nextTarget);
   };
 
   const handleMobileBack = () => {
     if (typeof window !== 'undefined' && window.history.state?.senditView === 'chat') {
       window.history.back();
     } else {
+      mobileViewRef.current = 'list';
       setMobileView('list');
+      if (typeof window !== 'undefined' && window.innerWidth <= 767) {
+        activeTargetRef.current = null;
+        setActiveTarget(null);
+      }
     }
   };
 
