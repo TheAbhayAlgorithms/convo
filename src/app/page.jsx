@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { BrandLogo } from '../components/BrandLogo.jsx';
 import { LoginMotionStage } from '../components/LoginMotionStage.jsx';
 import { Avatar } from '../components/Avatar.jsx';
-import { AvatarCropModal } from '../components/AvatarCropModal.jsx';
 import { MessageRow } from '../components/MessageRow.jsx';
 import { OtpInput } from '../components/OtpInput.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
@@ -224,13 +223,11 @@ export default function HomePage() {
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatSearchResults, setChatSearchResults] = useState([]);
   const [chatSearching, setChatSearching] = useState(false);
-  const [cropAvatarFile, setCropAvatarFile] = useState(null);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [copiedMyId, setCopiedMyId] = useState(false);
   const [showScrollDown, setShowScrollDown] = useState(false);
-  const avatarInputRef = useRef(null);
   const userMenuRef = useRef(null);
   const headerMenuRef = useRef(null);
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
@@ -1406,40 +1403,6 @@ export default function HomePage() {
     await sendContent(content);
   };
 
-  const handleAvatarSelected = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!String(file.type || '').startsWith('image/')) {
-      setAttachError('Profile photo must be an image file.');
-      return;
-    }
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      setAttachError(`Image "${file.name}" is ${formatFileSize(file.size)}, which exceeds the 5 MB limit.`);
-      return;
-    }
-    setAttachError('');
-    setCropAvatarFile(file);
-  };
-
-  const handleSaveAvatar = async (croppedFile) => {
-    const fd = new FormData();
-    fd.append('file', croppedFile);
-    const res = await fetch('/api/chat/profile/avatar', { method: 'POST', body: fd });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Failed to upload profile photo');
-    setCropAvatarFile(null);
-    setUser((prev) => (prev ? { ...prev, avatarUrl: data.avatarUrl } : prev));
-    loadBootstrap().catch(() => {});
-  };
-
-  const handleRemoveAvatar = async () => {
-    await api('/api/chat/profile/avatar', { method: 'DELETE' });
-    setCropAvatarFile(null);
-    setUser((prev) => (prev ? { ...prev, avatarUrl: null } : prev));
-    loadBootstrap().catch(() => {});
-  };
-
   const handleFileSelected = (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1908,27 +1871,11 @@ export default function HomePage() {
         </div>
 
         <div className="sidebar-footer">
-          <input
-            ref={avatarInputRef}
-            type="file"
-            accept="image/*"
-            style={{ display: 'none' }}
-            onChange={handleAvatarSelected}
+          <Avatar
+            name={user.displayName}
+            variant="accent"
+            className="header-avatar"
           />
-          <button
-            type="button"
-            className="me-avatar-btn"
-            onClick={() => avatarInputRef.current?.click()}
-            title="Change profile photo"
-            aria-label="Change profile photo"
-          >
-            <Avatar
-              name={user.displayName}
-              src={user.avatarUrl}
-              variant="accent"
-              className="header-avatar"
-            />
-          </button>
           <div className="me-info">
             <div className="me-name">{user.displayName}</div>
             <div className="me-id-row">
@@ -1970,17 +1917,6 @@ export default function HomePage() {
             </button>
             {userMenuOpen ? (
               <div className="popover-menu popover-up" role="menu">
-                <button
-                  type="button"
-                  className="popover-menu-item"
-                  role="menuitem"
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    avatarInputRef.current?.click();
-                  }}
-                >
-                  Change photo
-                </button>
                 {installPrompt ? (
                   <button
                     type="button"
@@ -2959,16 +2895,6 @@ export default function HomePage() {
             )}
           </div>
         </div>
-      ) : null}
-
-      {cropAvatarFile ? (
-        <AvatarCropModal
-          file={cropAvatarFile}
-          hasExisting={Boolean(user?.avatarUrl)}
-          onCancel={() => setCropAvatarFile(null)}
-          onSave={handleSaveAvatar}
-          onRemove={handleRemoveAvatar}
-        />
       ) : null}
 
       {lightboxImage ? (

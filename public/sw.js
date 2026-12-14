@@ -1,4 +1,4 @@
-const CACHE_NAME = 'convo-static-v4';
+const CACHE_NAME = 'convo-static-v5';
 const STATIC_ASSETS = [
   '/icon.svg',
   '/icon-192.png',
@@ -59,6 +59,30 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       });
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = event.notification?.data?.target || null;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.focus();
+          if (target) {
+            client.postMessage({ type: 'NOTIFICATION_CLICK', target });
+          }
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        const url = target
+          ? `/?targetType=${encodeURIComponent(target.type)}&targetId=${encodeURIComponent(target.id)}`
+          : '/';
+        return self.clients.openWindow(url);
+      }
     })
   );
 });
