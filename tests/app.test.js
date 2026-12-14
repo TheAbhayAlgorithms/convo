@@ -209,4 +209,74 @@ describe('SendIt Next.js core auth & database', () => {
     );
     assert.equal(charlieAcceptedGroups.length, 0);
   });
+
+  it('handles removed group members with message cutoff and admin group deletion', async () => {
+    const t1 = '2026-01-01T10:00:00.000Z';
+    const t2 = '2026-01-01T10:05:00.000Z';
+    const t3 = '2026-01-01T10:10:00.000Z';
+
+    await db.run('INSERT INTO groups (id, name, created_by, created_at) VALUES (?, ?, ?, ?)', [
+      'GRP-REM1',
+      'Project Room',
+      'bob01',
+      t1,
+    ]);
+    await db.run(
+      'INSERT INTO group_members (group_id, user_id, status, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ['GRP-REM1', 'bob01', 'accepted', 'admin', 'bob01', t1]
+    );
+    await db.run(
+      'INSERT INTO group_members (group_id, user_id, status, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ['GRP-REM1', 'charlie01', 'accepted', 'member', 'bob01', t1]
+    );
+
+    await db.run(
+      'INSERT INTO messages (sender_id, group_id, content, created_at) VALUES (?, ?, ?, ?)',
+      ['bob01', 'GRP-REM1', 'Before removal', t1]
+    );
+
+    // Admin removes charlie01 at t2
+    await db.run(
+      "UPDATE group_members SET status = 'removed', role = 'member', removed_at = ? WHERE group_id = ? AND user_id = ?",
+      [t2, 'GRP-REM1', 'charlie01']
+    );
+
+    // New message arrives at t3 (after removal)
+    await db.run(
+      'INSERT INTO messages (sender_id, group_id, content, created_at) VALUES (?, ?, ?, ?)',
+      ['bob01', 'GRP-REM1', 'After removal', t3]
+    );
+
+    const charlieGroup = await db.get(
+      `SELECT g.id, gm.status AS my_status, gm.removed_at
+       FROM groups g
+       JOIN group_members gm ON gm.group_id = g.id
+       WHERE g.id = ? AND gm.user_id = ? AND gm.status IN ('accepted', 'removed')`,
+      ['GRP-REM1', 'charlie01']
+    );
+    assert.equal(charlieGroup.my_status, 'removed');
+    assert.equal(charlieGroup.removed_at, t2);
+
+    const visibleForCharlie = await db.all(
+      `SELECT m.content FROM messages m
+       JOIN group_members gm ON gm.group_id = m.group_id
+       WHERE m.group_id = ? AND gm.user_id = ?
+         AND (gm.status != 'removed' OR gm.removed_at IS NULL OR m.created_at <= gm.removed_at)
+       ORDER BY m.id ASC`,
+      ['GRP-REM1', 'charlie01']
+    );
+    assert.deepEqual(
+      visibleForCharlie.map((r) => r.content),
+      ['Before removal']
+    );
+
+    // Admin deletes the group -> cascades to group_members and messages
+    await db.run('DELETE FROM groups WHERE id = ?', ['GRP-REM1']);
+    const remainingGroup = await db.get('SELECT id FROM groups WHERE id = ?', ['GRP-REM1']);
+    const remainingMembers = await db.all('SELECT user_id FROM group_members WHERE group_id = ?', ['GRP-REM1']);
+    const remainingMsgs = await db.all('SELECT id FROM messages WHERE group_id = ?', ['GRP-REM1']);
+    assert.equal(remainingGroup, undefined);
+    assert.equal(remainingMembers.length, 0);
+    assert.equal(remainingMsgs.length, 0);
+  });
 });

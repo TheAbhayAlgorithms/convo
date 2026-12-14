@@ -1232,6 +1232,31 @@ export default function HomePage() {
     }
   };
 
+  const handleDeleteGroup = async () => {
+    if (!groupInfo?.group?.id) return;
+    if (!confirm(`Delete "${groupInfo.group.name}"? This will permanently delete the group and remove all members.`)) {
+      return;
+    }
+    setGroupInfoError('');
+    try {
+      await api(
+        `/api/chat/groups/${encodeURIComponent(groupInfo.group.id)}?deleteGroup=true`,
+        { method: 'DELETE' }
+      );
+      setGroupInfoOpen(false);
+      setGroupInfo(null);
+      activeTargetRef.current = null;
+      setActiveTarget(null);
+      if (typeof window !== 'undefined' && window.innerWidth <= 767) {
+        mobileViewRef.current = 'list';
+        setMobileView('list');
+      }
+      await loadBootstrap();
+    } catch (err) {
+      setGroupInfoError(err.message);
+    }
+  };
+
   const handleInviteResponse = async (groupId, action) => {
     try {
       await api(`/api/chat/groups/${encodeURIComponent(groupId)}/respond`, {
@@ -1827,7 +1852,45 @@ export default function HomePage() {
           <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'flex-start' }}>
             <BrandLogo variant="horizontal" markSize={30} wordmarkWidth={86} />
           </div>
-          <div className="mobile-menu-btn" style={{ gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {notifStatus === 'default' ? (
+              <button
+                type="button"
+                className="icon-circle-btn"
+                onClick={requestNotifications}
+                aria-label="Enable notifications"
+                title="Enable notifications"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                </svg>
+              </button>
+            ) : notifStatus === 'granted' ? (
+              <span
+                className="icon-circle-btn active"
+                title="Notifications enabled"
+                aria-label="Notifications enabled"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                </svg>
+              </span>
+            ) : notifStatus === 'denied' ? (
+              <span
+                className="icon-circle-btn"
+                title="Notifications blocked in browser settings"
+                aria-label="Notifications blocked"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" />
+                  <path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" />
+                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                  <line x1="2" y1="2" x2="22" y2="22" />
+                </svg>
+              </span>
+            ) : null}
             <ThemeToggle />
           </div>
         </div>
@@ -2075,11 +2138,11 @@ export default function HomePage() {
             {activeGroup || activePeer ? (
               <button
                 type="button"
-                className={`chat-header-target${activeGroup ? ' clickable' : ''}`}
+                className={`chat-header-target${activeGroup && activeGroup.myStatus !== 'removed' ? ' clickable' : ''}`}
                 onClick={() => {
-                  if (activeGroup) openGroupInfo(activeGroup.id);
+                  if (activeGroup && activeGroup.myStatus !== 'removed') openGroupInfo(activeGroup.id);
                 }}
-                title={activeGroup ? 'Open group info' : undefined}
+                title={activeGroup && activeGroup.myStatus !== 'removed' ? 'Open group info' : undefined}
               >
                 <Avatar
                   name={activeGroup ? activeGroup.name : activePeer.displayName}
@@ -2092,7 +2155,7 @@ export default function HomePage() {
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {activeGroup ? activeGroup.name : activePeer.displayName}
                     </span>
-                    {activeGroup ? (
+                    {activeGroup && activeGroup.myStatus !== 'removed' ? (
                       <svg
                         width="15"
                         height="15"
@@ -2113,16 +2176,20 @@ export default function HomePage() {
                   </div>
                   <div className="chat-subtitle">
                     {activeGroup ? (
-                      <>
-                        <span className="subtitle-dot online" aria-hidden="true" />
-                        <span>
-                          {activeGroup.memberCount}{' '}
-                          {activeGroup.memberCount === 1 ? 'member' : 'members'}
-                          {activeGroup.pendingCount > 0
-                            ? ` · ${activeGroup.pendingCount} pending`
-                            : ''}
-                        </span>
-                      </>
+                      activeGroup.myStatus === 'removed' ? (
+                        <span>Removed from group</span>
+                      ) : (
+                        <>
+                          <span className="subtitle-dot online" aria-hidden="true" />
+                          <span>
+                            {activeGroup.memberCount}{' '}
+                            {activeGroup.memberCount === 1 ? 'member' : 'members'}
+                            {activeGroup.pendingCount > 0
+                              ? ` · ${activeGroup.pendingCount} pending`
+                              : ''}
+                          </span>
+                        </>
+                      )
                     ) : (
                       <>
                         <span
@@ -2162,87 +2229,6 @@ export default function HomePage() {
                 </svg>
               </button>
             ) : null}
-            <div className="header-desktop-tools">
-              {notifStatus === 'default' ? (
-                <button
-                  type="button"
-                  className="icon-circle-btn"
-                  onClick={requestNotifications}
-                  aria-label="Enable notifications"
-                  title="Enable notifications"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                  </svg>
-                </button>
-              ) : notifStatus === 'granted' ? (
-                <span
-                  className="icon-circle-btn active"
-                  title="Browser notifications enabled"
-                  aria-label="Alerts on"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                  </svg>
-                </span>
-              ) : notifStatus === 'denied' ? (
-                <span
-                  className="icon-circle-btn"
-                  title="Notifications blocked in browser settings"
-                  aria-label="Alerts blocked"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" />
-                    <path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" />
-                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
-                </span>
-              ) : null}
-              <ThemeToggle />
-            </div>
-            <div className="menu-anchor header-compact-menu" ref={headerMenuRef}>
-              <button
-                type="button"
-                className="icon-circle-btn"
-                onClick={() => setHeaderMenuOpen((v) => !v)}
-                aria-label="More chat actions"
-                aria-expanded={headerMenuOpen}
-                title="More"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <circle cx="5" cy="12" r="2" />
-                  <circle cx="12" cy="12" r="2" />
-                  <circle cx="19" cy="12" r="2" />
-                </svg>
-              </button>
-              {headerMenuOpen ? (
-                <div className="popover-menu popover-down" role="menu">
-                  {notifStatus === 'default' ? (
-                    <button
-                      type="button"
-                      className="popover-menu-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setHeaderMenuOpen(false);
-                        requestNotifications();
-                      }}
-                    >
-                      Enable notifications
-                    </button>
-                  ) : (
-                    <div className="popover-menu-item muted" role="menuitem">
-                      {notifStatus === 'granted' ? 'Notifications: On' : 'Notifications: Blocked'}
-                    </div>
-                  )}
-                  <div className="popover-menu-theme" onClick={() => setHeaderMenuOpen(false)}>
-                    <ThemeToggle />
-                  </div>
-                </div>
-              ) : null}
-            </div>
           </div>
         </header>
 
@@ -2384,11 +2370,11 @@ export default function HomePage() {
                       onDeleteFailed={handleDeleteFailedMessage}
                       onImageLoad={scrollToBottom}
                       onImageClick={setLightboxImage}
-                      onReply={handleReplyMessage}
+                      onReply={activeGroup?.myStatus === 'removed' ? undefined : handleReplyMessage}
                       onJumpToMessage={handleJumpToMessage}
-                      onEdit={handleEditMessage}
-                      onDelete={handleDeleteMessage}
-                      onToggleReaction={handleToggleReaction}
+                      onEdit={activeGroup?.myStatus === 'removed' ? undefined : handleEditMessage}
+                      onDelete={activeGroup?.myStatus === 'removed' ? undefined : handleDeleteMessage}
+                      onToggleReaction={activeGroup?.myStatus === 'removed' ? undefined : handleToggleReaction}
                     />
                   </Fragment>
                 );
@@ -2429,20 +2415,42 @@ export default function HomePage() {
             ) : null}
           </div>
 
-          {activeTarget && messages.length === 0 ? (
-            <div className="quick-suggestions">
-              {SUGGESTIONS.map((text) => (
-                <button
-                  key={text}
-                  type="button"
-                  className="suggestion-pill"
-                  onClick={() => sendContent(text)}
-                >
-                  {text}
-                </button>
-              ))}
+          {activeGroup?.myStatus === 'removed' ? (
+            <div
+              style={{
+                padding: '14px 16px',
+                borderTop: '1px solid var(--border-subtle)',
+                background: 'var(--bg-subtle, rgba(255,255,255,0.03))',
+                textAlign: 'center',
+                fontSize: 13.5,
+                color: 'var(--text-muted)',
+              }}
+            >
+              You have been removed from this group
+              {activeGroup.removedAt
+                ? ` on ${new Date(activeGroup.removedAt).toLocaleString([], {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}`
+                : ''}
+              . You can only view older messages.
             </div>
-          ) : null}
+          ) : (
+            <>
+              {activeTarget && messages.length === 0 ? (
+                <div className="quick-suggestions">
+                  {SUGGESTIONS.map((text) => (
+                    <button
+                      key={text}
+                      type="button"
+                      className="suggestion-pill"
+                      onClick={() => sendContent(text)}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
 
           {attachError ? (
             <div style={{ padding: '0 16px 6px', fontSize: 12.5, color: 'var(--danger-text)' }}>
@@ -2748,6 +2756,8 @@ export default function HomePage() {
               )}
             </button>
           </form>
+            </>
+          )}
         </div>
       </main>
 
@@ -2986,7 +2996,16 @@ export default function HomePage() {
                   })()
                 ) : null}
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 4 }}>
+                  {groupInfo.group.myRole === 'admin' ? (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={handleDeleteGroup}
+                    >
+                      Delete Group
+                    </button>
+                  ) : <span />}
                   <button
                     type="button"
                     className="btn btn-danger btn-sm"
