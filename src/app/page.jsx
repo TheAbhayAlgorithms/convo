@@ -111,6 +111,22 @@ function formatSidebarTime(isoString) {
   return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
+function formatLastSeen(iso, isOnline) {
+  if (isOnline) return 'Last seen just now';
+  if (!iso) return 'Not seen yet';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Not seen yet';
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((startToday.getTime() - startTarget.getTime()) / (1000 * 60 * 60 * 24));
+  const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (diffDays === 0) return `Last seen today at ${timeStr}`;
+  if (diffDays === 1) return `Last seen yesterday at ${timeStr}`;
+  const dateStr = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `Last seen ${dateStr} at ${timeStr}`;
+}
+
 function formatPreviewText(lastMessage, myUserId = '', isGroup = false) {
   if (!lastMessage) return '';
   let base = '';
@@ -2240,12 +2256,20 @@ export default function HomePage() {
                 }}
                 title={activeGroup && activeGroup.myStatus !== 'removed' ? 'Open group info' : undefined}
               >
-                <Avatar
-                  name={activeGroup ? activeGroup.name : activePeer.displayName}
-                  src={activeGroup ? null : activePeer.avatarUrl}
-                  colorId={activeGroup ? activeGroup.id : activePeer.userId}
-                  className="header-avatar"
-                />
+                <span className="nav-avatar-wrap">
+                  <Avatar
+                    name={activeGroup ? activeGroup.name : activePeer.displayName}
+                    src={activeGroup ? null : activePeer.avatarUrl}
+                    colorId={activeGroup ? activeGroup.id : activePeer.userId}
+                    className="header-avatar"
+                  />
+                  {!activeGroup && activePeer ? (
+                    <span
+                      className={`avatar-online-dot${activePeer.online ? ' online' : ''}`}
+                      aria-label={activePeer.online ? 'Online' : 'Offline'}
+                    />
+                  ) : null}
+                </span>
                 <div>
                   <div className="chat-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -2287,13 +2311,7 @@ export default function HomePage() {
                         </>
                       )
                     ) : (
-                      <>
-                        <span
-                          className={`subtitle-dot${activePeer.online ? ' online' : ''}`}
-                          aria-hidden="true"
-                        />
-                        <span>{activePeer.online ? 'Online' : 'Offline'}</span>
-                      </>
+                      <span>{formatLastSeen(activePeer.lastSeenAt, activePeer.online)}</span>
                     )}
                   </div>
                 </div>
