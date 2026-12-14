@@ -22,9 +22,15 @@ const DEFAULT_DB_PATH = process.env.VERCEL
 function toPostgresSql(rawSql) {
   let idx = 0;
   let sql = rawSql.replace(/\?/g, () => `$${++idx}`);
+  const isMessagesTable = /\b(?:UPDATE|FROM|INTO)\s+messages\b/i.test(rawSql);
   sql = sql
-    .replace(/\b(m\.sender_id|m\.recipient_id|u\.user_id|gm\.user_id|cr\.user_id|ts\.user_id|user_id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
-    .replace(/\b(m\.channel_id|m\.group_id|gm\.group_id|g\.id|channels\.id|(?<!\.)id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
+    .replace(/\b(m\.sender_id|m\.recipient_id|sender_id|u\.user_id|gm\.user_id|cr\.user_id|ts\.user_id|user_id)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)')
+    .replace(
+      isMessagesTable
+        ? /\b(m\.channel_id|m\.group_id|gm\.group_id|g\.id|channels\.id)\s*=\s*(\$\d+)/g
+        : /\b(m\.channel_id|m\.group_id|gm\.group_id|g\.id|channels\.id|(?<!\.)id)\s*=\s*(\$\d+)/g,
+      'LOWER($1) = LOWER($2)'
+    )
     .replace(/\b(cr\.conversation_key|ts\.conversation_key|conversation_key)\s*=\s*(\$\d+)/g, 'LOWER($1) = LOWER($2)');
   return sql;
 }
