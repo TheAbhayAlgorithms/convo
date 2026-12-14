@@ -1,4 +1,4 @@
-import { JetBrains_Mono, Manrope } from 'next/font/google';
+import { JetBrains_Mono, Manrope, Roboto_Serif } from 'next/font/google';
 import './globals.css';
 
 const manrope = Manrope({
@@ -6,6 +6,13 @@ const manrope = Manrope({
   weight: ['400', '500', '700', '800'],
   display: 'swap',
   variable: '--font-manrope',
+});
+
+const robotoSerif = Roboto_Serif({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+  variable: '--font-roboto-serif',
 });
 
 const jetbrainsMono = JetBrains_Mono({
@@ -67,10 +74,10 @@ export default function RootLayout({ children }) {
     <html
       lang="en"
       data-theme="dark"
-      className={`${manrope.variable} ${jetbrainsMono.variable}`}
+      className={`${manrope.variable} ${robotoSerif.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
-      <body className={manrope.className}>{children}</body>
+      <body className={robotoSerif.className}>{children}</body>
     </html>
   );
 }
