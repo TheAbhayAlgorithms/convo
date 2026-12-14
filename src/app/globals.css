@@ -1756,10 +1756,6 @@ select:focus-visible,
     max-width: 420px;
   }
 
-  .auth-showcase {
-    display: none;
-  }
-
   .auth-mobile-brand {
     display: flex;
   }
