@@ -33,10 +33,17 @@ export default function AdminPage() {
   const [addError, setAddError] = useState('');
   const [credentialsBanner, setCredentialsBanner] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [announcement, setAnnouncement] = useState(null);
+  const [announcementInput, setAnnouncementInput] = useState('');
+  const [announcementError, setAnnouncementError] = useState('');
 
   const loadDashboard = useCallback(async () => {
-    const data = await api('/api/admin/users');
-    setUsers(data.users);
+    const [usersData, annData] = await Promise.all([
+      api('/api/admin/users'),
+      api('/api/admin/announcement').catch(() => ({ announcement: null })),
+    ]);
+    setUsers(usersData.users);
+    setAnnouncement(annData.announcement || null);
     setAuthenticated(true);
   }, []);
 
@@ -76,6 +83,32 @@ export default function AdminPage() {
     setAuthenticated(false);
     setUsers([]);
     setCredentialsBanner(null);
+    setAnnouncement(null);
+  };
+
+  const handlePublishAnnouncement = async (e) => {
+    e.preventDefault();
+    setAnnouncementError('');
+    try {
+      const data = await api('/api/admin/announcement', {
+        method: 'POST',
+        body: JSON.stringify({ message: announcementInput.trim() }),
+      });
+      setAnnouncement(data.announcement);
+      setAnnouncementInput('');
+    } catch (err) {
+      setAnnouncementError(err.message);
+    }
+  };
+
+  const handleRemoveAnnouncement = async () => {
+    setAnnouncementError('');
+    try {
+      await api('/api/admin/announcement', { method: 'DELETE' });
+      setAnnouncement(null);
+    } catch (err) {
+      setAnnouncementError(err.message);
+    }
   };
 
   const handleAddUser = async (e) => {
@@ -240,6 +273,41 @@ export default function AdminPage() {
             {onlineCount}
           </div>
         </div>
+      </div>
+
+      <div className="panel">
+        <h2>Private Chat Announcement</h2>
+        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>
+          Appears as a pinned banner at the top of everyone&apos;s private (1-on-1) chats until you remove it. Not shown in groups.
+        </p>
+        {announcementError ? <div className="alert alert-error">{announcementError}</div> : null}
+
+        {announcement ? (
+          <div className="credentials-box" style={{ marginBottom: 14 }}>
+            <div>
+              <strong>Active Announcement</strong>
+              <div style={{ marginTop: 4, fontSize: 14 }}>{announcement.message}</div>
+            </div>
+            <button type="button" className="btn btn-danger btn-sm" onClick={handleRemoveAnnouncement}>
+              Remove
+            </button>
+          </div>
+        ) : null}
+
+        <form className="input-group" onSubmit={handlePublishAnnouncement}>
+          <input
+            className="input"
+            type="text"
+            placeholder="Type an announcement for all private chats..."
+            maxLength={500}
+            value={announcementInput}
+            onChange={(e) => setAnnouncementInput(e.target.value)}
+            required
+          />
+          <button type="submit" className="btn btn-primary">
+            Announce
+          </button>
+        </form>
       </div>
 
       <div className="panel">

@@ -35,7 +35,7 @@ export async function GET(request) {
 
     const now = new Date().toISOString();
 
-    const [, readRows, dmMessages, userRows, groupRows, groupMessages, inviteRows] = await Promise.all([
+    const [, readRows, dmMessages, userRows, groupRows, groupMessages, inviteRows, announcementRow] = await Promise.all([
       db.run('UPDATE users SET last_seen_at = ? WHERE user_id = ?', [now, currentUser.user_id]),
       db.all(
         'SELECT conversation_key, last_read_id FROM conversation_reads WHERE user_id = ?',
@@ -82,6 +82,7 @@ export async function GET(request) {
          ORDER BY gm.created_at DESC`,
         [currentUser.user_id]
       ),
+      db.get('SELECT id, message, created_at FROM announcements ORDER BY id DESC LIMIT 1'),
     ]);
 
     const readMap = new Map();
@@ -194,6 +195,9 @@ export async function GET(request) {
       users,
       groups,
       groupInvites,
+      announcement: announcementRow
+        ? { id: announcementRow.id, message: announcementRow.message, createdAt: announcementRow.created_at }
+        : null,
     });
   } catch (err) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 });
