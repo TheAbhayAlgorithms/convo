@@ -39,8 +39,6 @@ export function createJsonDatabase(dbPath) {
     group_members: [],
     push_subscriptions: [],
     announcements: [],
-    call_signals: [],
-    call_logs: [],
     conversation_reads: [],
     typing_status: [],
     attachments: [],
@@ -209,34 +207,6 @@ export function createJsonDatabase(dbPath) {
           }
           if (sql.includes('FROM push_subscriptions WHERE user_id = ?')) {
             return (state.push_subscriptions || []).filter((s) => eqNoCase(s.user_id, args[0]));
-          }
-          if (sql.includes('FROM call_logs WHERE call_id = ?')) {
-            return (state.call_logs || []).find((c) => c.call_id === args[0]);
-          }
-          if (sql.includes('FROM call_signals')) {
-            const [targetUserId, afterId, cutoff] = args;
-            return (state.call_signals || []).filter(
-              (s) =>
-                eqNoCase(s.target_user_id, targetUserId) &&
-                s.id > Number(afterId || 0) &&
-                (!cutoff || s.created_at >= cutoff)
-            );
-          }
-          if (sql.includes('FROM call_logs cl') && sql.includes('ORDER BY cl.id DESC')) {
-            const [u1] = args;
-            return (state.call_logs || [])
-              .filter((c) => eqNoCase(c.caller_id, u1) || eqNoCase(c.callee_id, u1))
-              .sort((a, b) => b.id - a.id)
-              .slice(0, 50)
-              .map((c) => {
-                const caller = state.users.find((u) => eqNoCase(u.user_id, c.caller_id));
-                const callee = state.users.find((u) => eqNoCase(u.user_id, c.callee_id));
-                return {
-                  ...c,
-                  caller_name: caller ? caller.display_name : c.caller_id,
-                  callee_name: callee ? callee.display_name : c.callee_id,
-                };
-              });
           }
           if (sql.includes('FROM announcements ORDER BY id DESC LIMIT 1')) {
             const list = state.announcements || [];
@@ -749,62 +719,6 @@ export function createJsonDatabase(dbPath) {
             state.push_subscriptions = (state.push_subscriptions || []).filter(
               (s) => s.endpoint !== args[0]
             );
-            persist();
-            return { changes: 1 };
-          }
-          if (sql.startsWith('INSERT INTO call_logs')) {
-            const [call_id, caller_id, callee_id, status, started_at] = args;
-            state.call_logs = state.call_logs || [];
-            if (!state.call_logs.some((c) => c.call_id === call_id)) {
-              const id = (state.call_logs[state.call_logs.length - 1]?.id || 0) + 1;
-              state.call_logs.push({
-                id,
-                call_id,
-                caller_id,
-                callee_id,
-                status,
-                started_at,
-                connected_at: null,
-                ended_at: null,
-                duration_seconds: 0,
-              });
-            }
-            persist();
-            return { changes: 1 };
-          }
-          if (sql.startsWith('UPDATE call_logs SET status = ?')) {
-            const callId = args[args.length - 1];
-            const log = (state.call_logs || []).find((c) => c.call_id === callId);
-            if (log) {
-              if (sql.includes('connected_at = ?')) {
-                log.status = args[0];
-                log.connected_at = args[1];
-              } else if (sql.includes('duration_seconds = ?')) {
-                log.status = args[0];
-                log.ended_at = args[1];
-                log.duration_seconds = args[2];
-              } else {
-                log.status = args[0];
-                log.ended_at = args[1];
-              }
-            }
-            persist();
-            return { changes: log ? 1 : 0 };
-          }
-          if (sql.startsWith('INSERT INTO call_signals')) {
-            const [target_user_id, payload_json, created_at] = args;
-            state.call_signals = state.call_signals || [];
-            const id = (state.call_signals[state.call_signals.length - 1]?.id || 0) + 1;
-            state.call_signals.push({ id, target_user_id, payload_json, created_at });
-            if (state.call_signals.length > 200) {
-              state.call_signals = state.call_signals.slice(-200);
-            }
-            persist();
-            return { changes: 1, lastInsertRowid: id };
-          }
-          if (sql.startsWith('DELETE FROM call_signals')) {
-            const [cutoff] = args;
-            state.call_signals = (state.call_signals || []).filter((s) => s.created_at >= cutoff);
             persist();
             return { changes: 1 };
           }
