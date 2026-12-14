@@ -37,6 +37,7 @@ export function createJsonDatabase(dbPath) {
     ],
     groups: [],
     group_members: [],
+    push_subscriptions: [],
     conversation_reads: [],
     typing_status: [],
     attachments: [],
@@ -196,6 +197,15 @@ export function createJsonDatabase(dbPath) {
               })
               .filter(Boolean)
               .sort((a, b) => b.created_at.localeCompare(a.created_at));
+          }
+          if (sql.includes('FROM push_subscriptions WHERE user_id IN')) {
+            const ids = args.map((a) => String(a).toLowerCase());
+            return (state.push_subscriptions || []).filter((s) =>
+              ids.includes(String(s.user_id).toLowerCase())
+            );
+          }
+          if (sql.includes('FROM push_subscriptions WHERE user_id = ?')) {
+            return (state.push_subscriptions || []).filter((s) => eqNoCase(s.user_id, args[0]));
           }
           if (sql.startsWith('SELECT message_id, user_id, emoji FROM message_reactions WHERE message_id IN')) {
             const ids = new Set(args.map((id) => Number(id)));
@@ -686,6 +696,23 @@ export function createJsonDatabase(dbPath) {
           if (sql.startsWith('DELETE FROM conversation_reads WHERE conversation_key = ?')) {
             state.conversation_reads = state.conversation_reads.filter(
               (r) => !eqNoCase(r.conversation_key, args[0])
+            );
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('INSERT INTO push_subscriptions') || sql.startsWith('UPDATE push_subscriptions')) {
+            state.push_subscriptions = state.push_subscriptions || [];
+            if (sql.startsWith('INSERT INTO push_subscriptions')) {
+              const [endpoint, user_id, p256dh, auth, created_at] = args;
+              state.push_subscriptions = state.push_subscriptions.filter((s) => s.endpoint !== endpoint);
+              state.push_subscriptions.push({ endpoint, user_id, p256dh, auth, created_at });
+            }
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('DELETE FROM push_subscriptions WHERE endpoint = ?')) {
+            state.push_subscriptions = (state.push_subscriptions || []).filter(
+              (s) => s.endpoint !== args[0]
             );
             persist();
             return { changes: 1 };

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'convo-static-v5';
+const CACHE_NAME = 'convo-static-v6';
 const STATIC_ASSETS = [
   '/icon.svg',
   '/icon-192.png',
@@ -58,6 +58,37 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
         }
         return res;
+      });
+    })
+  );
+});
+
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  let payload = {};
+  try {
+    payload = event.data.json();
+  } catch {
+    payload = { title: 'Convo', body: event.data.text() };
+  }
+  const title = payload.title || 'Convo';
+  const body = payload.body || 'New message';
+  const target = payload.target || null;
+  const tag = target ? `${target.type}:${target.id}` : 'convo-msg';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      const hasVisibleClient = clientList.some((c) => c.visibilityState === 'visible');
+      if (hasVisibleClient) {
+        return;
+      }
+      return self.registration.showNotification(title, {
+        body,
+        icon: '/icon-192.png',
+        badge: '/notification-badge.png',
+        tag,
+        renotify: true,
+        data: { target },
       });
     })
   );

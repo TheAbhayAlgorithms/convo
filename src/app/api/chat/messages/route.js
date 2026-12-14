@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../../../lib/db.js';
 import { createSignedAttachmentUrl, requireUserFromRequest } from '../../../../lib/auth.js';
+import { sendWebPushToUsers } from '../../../../lib/push.js';
 import {
   broadcastRealtimeEvent,
   getConversationScopeKey,
@@ -445,6 +446,13 @@ export async function POST(request) {
       });
 
       const convChannel = getRealtimeChannelName(getConversationScopeKey('group', groupId));
+      const groupRow = await db.get('SELECT name FROM groups WHERE id = ?', [groupId]);
+      const pushRecipients = acceptedMembers
+        .map((m) => m.user_id)
+        .filter((uid) => String(uid).toLowerCase() !== currentUser.user_id.toLowerCase());
+      const pushText =
+        content || (attType?.startsWith('image/') ? 'Photo' : attName || 'Attachment');
+
       await Promise.allSettled([
         broadcastRealtimeEvent(convChannel, 'message', { message: msgPayload }),
         ...acceptedMembers.map((m) =>
@@ -454,6 +462,12 @@ export async function POST(request) {
             message: msgPayload,
           })
         ),
+        sendWebPushToUsers(db, pushRecipients, {
+          msgId: msgPayload.id,
+          title: groupRow?.name || groupId,
+          body: `${currentUser.display_name}: ${pushText}`,
+          target: { type: 'group', id: groupId },
+        }),
       ]);
 
       return NextResponse.json({ message: msgPayload }, { status: 201 });
@@ -500,6 +514,10 @@ export async function POST(request) {
     const convChannel = getRealtimeChannelName(
       getConversationScopeKey('dm', currentUser.user_id, peer.user_id)
     );
+    const pushText =
+      content || (attType?.startsWith('image/') ? 'Photo' : attName || 'Attachment');
+    const isSelfDm = String(peer.user_id).toLowerCase() === currentUser.user_id.toLowerCase();
+
     await Promise.allSettled([
       broadcastRealtimeEvent(convChannel, 'message', { message: msgPayload }),
       broadcastRealtimeEvent(getUserRealtimeChannel(peer.user_id), 'sidebar_message', {
@@ -512,6 +530,14 @@ export async function POST(request) {
         targetId: peer.user_id,
         message: msgPayload,
       }),
+      isSelfDm
+        ? Promise.resolve()
+        : sendWebPushToUsers(db, [peer.user_id], {
+            msgId: msgPayload.id,
+            title: currentUser.display_name,
+            body: pushText,
+            target: { type: 'dm', id: currentUser.user_id },
+          }),
     ]);
 
     return NextResponse.json({ message: msgPayload }, { status: 201 });

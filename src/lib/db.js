@@ -176,6 +176,15 @@ function createPostgresAdapter(connectionString) {
           CREATE INDEX IF NOT EXISTS idx_conversation_reads_conv ON conversation_reads (LOWER(conversation_key), LOWER(user_id));
           CREATE INDEX IF NOT EXISTS idx_conversation_reads_user_lower ON conversation_reads (LOWER(user_id));
           CREATE INDEX IF NOT EXISTS idx_users_active_name ON users (is_active, display_name);
+
+          CREATE TABLE IF NOT EXISTS push_subscriptions (
+            endpoint TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(LOWER(user_id));
         `);
       })();
     }
@@ -372,6 +381,16 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_message_reactions_msg ON message_reactions(message_id);
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL COLLATE NOCASE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id);
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all();
