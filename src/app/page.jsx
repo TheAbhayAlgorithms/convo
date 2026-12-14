@@ -1362,6 +1362,33 @@ export default function HomePage() {
     [cleanupCall, sendCallSignal]
   );
 
+  const requestMicrophoneAccess = async () => {
+    setCallError('');
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setCallError('Microphone requires HTTPS (or localhost).');
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setCallError('Microphone is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      stream.getTracks().forEach((t) => t.stop());
+      setCallError('');
+    } catch (err) {
+      const isDenied =
+        err?.name === 'NotAllowedError' ||
+        err?.name === 'PermissionDeniedError' ||
+        /denied|permission/i.test(err?.message || '');
+      setCallError(
+        isDenied
+          ? 'Microphone is blocked. Open Chrome → Settings → Site settings → Microphone (and Phone Settings → Apps → Chrome → Permissions → Microphone) and set to Allow.'
+          : err?.message || 'Unable to access microphone'
+      );
+    }
+  };
+
   const startVoiceCall = async (peer) => {
     if (!peer || callStateRef.current) return;
     setCallError('');
@@ -2693,6 +2720,17 @@ export default function HomePage() {
             </button>
             {userMenuOpen ? (
               <div className="popover-menu popover-up" role="menu">
+                <button
+                  type="button"
+                  className="popover-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    requestMicrophoneAccess();
+                  }}
+                >
+                  Enable microphone
+                </button>
                 {installPrompt ? (
                   <button
                     type="button"
