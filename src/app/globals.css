@@ -1018,10 +1018,6 @@ select:focus-visible,
     gap: 4px;
   }
 
-  .voice-call-overlay {
-    top: calc(10px + env(safe-area-inset-top, 0px));
-  }
-
   .msg-row {
     max-width: 82%;
   }
@@ -4737,10 +4733,6 @@ select:focus-visible,
     gap: 4px;
   }
 
-  .voice-call-overlay {
-    top: calc(10px + env(safe-area-inset-top, 0px));
-  }
-
   .msg-row {
     max-width: 82%;
   }
@@ -4771,108 +4763,6 @@ select:focus-visible,
   }
 }
 
-/* ---------- Voice Call Overlay ---------- */
-.voice-call-overlay {
-  position: fixed;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 60;
-  width: min(400px, calc(100vw - 24px));
-  pointer-events: none;
-}
-
-.voice-call-card {
-  pointer-events: auto;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 24px;
-  padding: 14px 16px;
-  box-shadow: var(--shadow-card);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.voice-call-info {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.voice-call-name {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.voice-call-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.voice-call-e2ee {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--emerald-text, #34d399);
-  font-weight: 600;
-}
-
-.voice-call-error {
-  font-size: 12.5px;
-  color: var(--danger-text);
-}
-
-.voice-call-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-}
-
-.voice-call-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--surface-subtle);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 150ms ease, background-color 150ms ease;
-}
-
-.voice-call-btn:hover {
-  transform: scale(1.06);
-  background: var(--surface-hover);
-}
-
-.voice-call-btn.active {
-  background: var(--text);
-  color: var(--bg);
-}
-
-.voice-call-btn.accept {
-  background: #16a34a;
-  border-color: #16a34a;
-  color: #ffffff;
-}
-
-.voice-call-btn.hangup {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #ffffff;
-}
-
 /* ---------- Admin Announcement Banner ---------- */
 .announcement-banner {
   display: flex;
@@ -4895,68 +4785,4 @@ select:focus-visible,
   flex: 1;
   min-width: 0;
   word-break: break-word;
-}
-
-/* ---------- Sidebar Tabs & Call History ---------- */
-.sidebar-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 4px;
-  margin-bottom: 10px;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.sidebar-tab-btn {
-  padding: 7px 10px;
-  border-radius: 10px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease;
-}
-
-.sidebar-tab-btn.active {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
-.call-history-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px 6px 6px;
-  border-radius: 20px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.call-history-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 4px 6px;
-  background: transparent;
-  border: none;
-  color: inherit;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.call-history-btn {
-  flex-shrink: 0;
-  color: var(--emerald-text, #34d399);
-}
-
-.nav-item-preview.call-missed {
-  color: var(--danger-text);
 }

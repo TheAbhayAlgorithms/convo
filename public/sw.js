@@ -1,4 +1,4 @@
-const CACHE_NAME = 'convo-static-v6';
+const CACHE_NAME = 'convo-static-v7';
 const STATIC_ASSETS = [
   '/icon.svg',
   '/icon-192.png',
@@ -78,8 +78,8 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      const hasVisibleClient = clientList.some((c) => c.visibilityState === 'visible');
-      if (hasVisibleClient) {
+      const hasFocusedClient = clientList.some((c) => c.focused === true);
+      if (hasFocusedClient) {
         return;
       }
       return self.registration.showNotification(title, {

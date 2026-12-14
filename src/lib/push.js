@@ -6,10 +6,14 @@ const VAPID_FILE = process.env.VERCEL
   ? path.join('/tmp', 'sendit-data', 'vapid.json')
   : path.join(process.cwd(), 'data', 'vapid.json');
 
+function cleanEnv(val) {
+  return String(val || '').trim().replace(/^["']|["']$/g, '');
+}
+
 export function getVapidConfig() {
-  const envPublic = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '').trim();
-  const envPrivate = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const subject = (process.env.VAPID_SUBJECT || 'mailto:notifications@openconvo-chat.vercel.app').trim();
+  const envPublic = cleanEnv(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY);
+  const envPrivate = cleanEnv(process.env.VAPID_PRIVATE_KEY);
+  const subject = cleanEnv(process.env.VAPID_SUBJECT) || 'mailto:notifications@openconvo-chat.vercel.app';
 
   if (envPublic && envPrivate) {
     return { publicKey: envPublic, privateKey: envPrivate, subject };

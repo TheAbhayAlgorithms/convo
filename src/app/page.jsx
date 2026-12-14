@@ -11,15 +11,6 @@ import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { MAX_ATTACHMENT_BYTES, formatFileSize, validateAttachmentFile } from '../lib/config.js';
 import { getSupabaseBrowserClient } from '../lib/realtime-client.js';
 import { readAndMigrateStorage } from '../lib/storage.js';
-import {
-  CALL_ICE_SERVERS,
-  attachReceiverE2EE,
-  attachSenderE2EE,
-  deriveCallAesKey,
-  formatCallDuration,
-  generateCallE2eeKeyPair,
-  supportsEncodedAudioE2EE,
-} from '../lib/voice-call.js';
 
 const SIDEBAR_CACHE_KEY = 'convo_sidebar_cache_v1';
 const LEGACY_SIDEBAR_CACHE_KEY = 'sendit_sidebar_cache_v1';
@@ -257,9 +248,6 @@ export default function HomePage() {
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const highlightTimerRef = useRef(null);
   const [sidebarQuery, setSidebarQuery] = useState('');
-  const [sidebarTab, setSidebarTab] = useState('chats'); // 'chats' | 'calls'
-  const [callHistory, setCallHistory] = useState([]);
-  const [callHistoryLoading, setCallHistoryLoading] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatSearchResults, setChatSearchResults] = useState([]);
@@ -269,21 +257,6 @@ export default function HomePage() {
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [copiedMyId, setCopiedMyId] = useState(false);
   const [showScrollDown, setShowScrollDown] = useState(false);
-  const [callState, setCallState] = useState(null);
-  const [callMuted, setCallMuted] = useState(false);
-  const [callSpeakerMuted, setCallSpeakerMuted] = useState(false);
-  const [callElapsed, setCallElapsed] = useState(0);
-  const [callError, setCallError] = useState('');
-  const pcRef = useRef(null);
-  const localStreamRef = useRef(null);
-  const remoteAudioRef = useRef(null);
-  const callStateRef = useRef(null);
-  callStateRef.current = callState;
-  const callAesKeyRef = useRef(null);
-  const callKeyPairRef = useRef(null);
-  const pendingIceRef = useRef([]);
-  const lastCallSignalIdRef = useRef(0);
-  const processedCallSignalsRef = useRef(new Set());
   const userMenuRef = useRef(null);
   const headerMenuRef = useRef(null);
   const [lightboxImage, setLightboxImage] = useState(null); // { url, name }
@@ -492,6 +465,18 @@ export default function HomePage() {
       setNotifStatus(perm);
       if (perm === 'granted') {
         await ensurePushSubscription();
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.ready
+            .then((reg) =>
+              reg?.showNotification?.('Convo', {
+                body: 'Notifications are now enabled.',
+                icon: '/icon-192.png',
+                badge: '/notification-badge.png',
+                tag: 'convo-enabled',
+              })
+            )
+            .catch(() => {});
+        }
       }
     } catch {
       setNotifStatus('denied');
@@ -885,9 +870,6 @@ export default function HomePage() {
       .on('broadcast', { event: 'group_member_removed' }, () => {
         loadBootstrap().catch(() => {});
       })
-      .on('broadcast', { event: 'call_signal' }, ({ payload }) => {
-        if (payload) handleCallSignalRef.current?.(payload);
-      })
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           setReconnecting(true);
@@ -1073,32 +1055,6 @@ export default function HomePage() {
   return () => clearInterval(typingSweepTimerRef.current);
   }, [realtimeInfo.enabled]);
 
-  // Poll pending call signals so voice calls work reliably even without Realtime or if a packet drops
-  useEffect(() => {
-    if (!user?.userId) return;
-    let active = true;
-    const intervalMs = callState && callState.status !== 'connected' ? 900 : 2500;
-    const pollCalls = async () => {
-      try {
-        const data = await api(`/api/chat/call?afterId=${lastCallSignalIdRef.current}`);
-        if (!active) return;
-        if (typeof data.lastId === 'number' && data.lastId > lastCallSignalIdRef.current) {
-          lastCallSignalIdRef.current = data.lastId;
-        }
-        for (const sig of data.signals || []) {
-          handleCallSignalRef.current?.(sig);
-        }
-      } catch {
-        // Ignore transient poll errors
-      }
-    };
-    const timer = setInterval(pollCalls, intervalMs);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [user?.userId, callState?.status]);
-
   // Smart sync: presence heartbeat (10s) when Realtime is active, or 1.5s incremental fallback when Realtime is not configured
   useEffect(() => {
     if (!user?.userId) return;
@@ -1255,346 +1211,6 @@ export default function HomePage() {
     setActiveTarget(null);
     setRealtimeInfo({ enabled: false, userChannel: null });
     setLoginError('');
-    cleanupCall();
-  };
-
-  const loadCallHistory = useCallback(async () => {
-    setCallHistoryLoading(true);
-    try {
-      const data = await api('/api/chat/calls');
-      setCallHistory(data.calls || []);
-    } catch {
-      // Ignore transient history load errors
-    } finally {
-      setCallHistoryLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (user?.userId && sidebarTab === 'calls') {
-      loadCallHistory();
-    }
-  }, [user?.userId, sidebarTab, loadCallHistory]);
-
-  const cleanupCall = useCallback(() => {
-    try {
-      pcRef.current?.close();
-    } catch {}
-    pcRef.current = null;
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => {
-        try { t.stop(); } catch {}
-      });
-      localStreamRef.current = null;
-    }
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = null;
-    }
-    callAesKeyRef.current = null;
-    callKeyPairRef.current = null;
-    pendingIceRef.current = [];
-    callStateRef.current = null;
-    setCallState(null);
-    setCallMuted(false);
-    setCallSpeakerMuted(false);
-    setCallElapsed(0);
-    setCallError('');
-    if (sidebarTab === 'calls') {
-      loadCallHistory();
-    }
-  }, [sidebarTab, loadCallHistory]);
-
-  useEffect(() => {
-    if (callState?.status !== 'connected') {
-      setCallElapsed(0);
-      return;
-    }
-    const timer = setInterval(() => {
-      setCallElapsed((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [callState?.status]);
-
-  const sendCallSignal = useCallback(async (payload) => {
-    await api('/api/chat/call', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  }, []);
-
-  const createPeerConnection = useCallback(
-    (peerId, callId) => {
-      const useInsertable = supportsEncodedAudioE2EE();
-      const pc = new RTCPeerConnection({
-        iceServers: CALL_ICE_SERVERS,
-        ...(useInsertable ? { encodedInsertableStreams: true } : {}),
-      });
-      pc.onicecandidate = (e) => {
-        if (e.candidate) {
-          sendCallSignal({
-            type: 'ice',
-            targetUserId: peerId,
-            callId,
-            candidate: e.candidate.toJSON(),
-          }).catch(() => {});
-        }
-      };
-      pc.ontrack = (e) => {
-        if (e.receiver) {
-          attachReceiverE2EE(e.receiver, () => callAesKeyRef.current);
-        }
-        if (remoteAudioRef.current && e.streams?.[0]) {
-          remoteAudioRef.current.srcObject = e.streams[0];
-          remoteAudioRef.current.play?.().catch(() => {});
-        }
-      };
-      pc.onconnectionstatechange = () => {
-        const st = pc.connectionState;
-        if (st === 'connected') {
-          setCallState((prev) => (prev && prev.callId === callId ? { ...prev, status: 'connected' } : prev));
-        } else if (st === 'failed' || st === 'closed') {
-          if (callStateRef.current?.callId === callId) cleanupCall();
-        }
-      };
-      pcRef.current = pc;
-      return pc;
-    },
-    [cleanupCall, sendCallSignal]
-  );
-
-  const requestMicrophoneAccess = async () => {
-    setCallError('');
-    if (typeof window !== 'undefined' && !window.isSecureContext) {
-      setCallError('Microphone requires HTTPS (or localhost).');
-      return;
-    }
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCallError('Microphone is not supported in this browser.');
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      stream.getTracks().forEach((t) => t.stop());
-      setCallError('');
-    } catch (err) {
-      const isDenied =
-        err?.name === 'NotAllowedError' ||
-        err?.name === 'PermissionDeniedError' ||
-        /denied|permission/i.test(err?.message || '');
-      setCallError(
-        isDenied
-          ? 'Microphone is blocked. Open Chrome → Settings → Site settings → Microphone (and Phone Settings → Apps → Chrome → Permissions → Microphone) and set to Allow.'
-          : err?.message || 'Unable to access microphone'
-      );
-    }
-  };
-
-  const startVoiceCall = async (peer) => {
-    if (!peer || callStateRef.current) return;
-    setCallError('');
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCallError('Microphone is not supported in this browser.');
-      return;
-    }
-    const callId = `CALL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const nextState = {
-      callId,
-      peerId: peer.userId,
-      peerName: peer.displayName,
-      status: 'calling',
-    };
-    callStateRef.current = nextState;
-    setCallState(nextState);
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      if (!callStateRef.current || callStateRef.current.callId !== callId) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      localStreamRef.current = stream;
-      const keyPair = await generateCallE2eeKeyPair().catch(() => null);
-      callKeyPairRef.current = keyPair;
-
-      const useInsertable = supportsEncodedAudioE2EE();
-      const pc = createPeerConnection(peer.userId, callId);
-      for (const track of stream.getAudioTracks()) {
-        const sender = pc.addTrack(track, stream);
-        attachSenderE2EE(sender, () => callAesKeyRef.current);
-      }
-
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await sendCallSignal({
-        type: 'offer',
-        targetUserId: peer.userId,
-        callId,
-        sdp: pc.localDescription,
-        e2eePubKey: keyPair?.publicJwk || null,
-        e2eeInsertable: useInsertable,
-      });
-    } catch (err) {
-      cleanupCall();
-      const isDenied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || /denied|permission/i.test(err?.message || '');
-      setCallError(
-        isDenied
-          ? 'Microphone permission denied. Allow Microphone in Phone Settings → Apps → Chrome / Convo → Permissions (or browser site settings).'
-          : err?.message || 'Unable to start voice call'
-      );
-    }
-  };
-
-  const acceptVoiceCall = async () => {
-    const curr = callStateRef.current;
-    if (!curr || curr.status !== 'ringing') return;
-    setCallError('');
-    setCallState((prev) => (prev ? { ...prev, status: 'connecting' } : prev));
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      localStreamRef.current = stream;
-
-      const useInsertable = supportsEncodedAudioE2EE() && Boolean(curr.peerInsertable);
-      const keyPair = await generateCallE2eeKeyPair().catch(() => null);
-      callKeyPairRef.current = keyPair;
-      if (useInsertable && keyPair?.privateKey && curr.peerPubKey) {
-        callAesKeyRef.current = await deriveCallAesKey(keyPair.privateKey, curr.peerPubKey).catch(() => null);
-      } else {
-        callAesKeyRef.current = null;
-      }
-
-      const pc = createPeerConnection(curr.peerId, curr.callId);
-      for (const track of stream.getAudioTracks()) {
-        const sender = pc.addTrack(track, stream);
-        if (useInsertable) {
-          attachSenderE2EE(sender, () => callAesKeyRef.current);
-        }
-      }
-
-      await pc.setRemoteDescription(new RTCSessionDescription(curr.offerSdp));
-      for (const cand of pendingIceRef.current) {
-        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-      }
-      pendingIceRef.current = [];
-
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      await sendCallSignal({
-        type: 'answer',
-        targetUserId: curr.peerId,
-        callId: curr.callId,
-        sdp: pc.localDescription,
-        e2eePubKey: keyPair?.publicJwk || null,
-        e2eeInsertable: useInsertable,
-      });
-    } catch (err) {
-      await sendCallSignal({
-        type: 'reject',
-        targetUserId: curr.peerId,
-        callId: curr.callId,
-      }).catch(() => {});
-      cleanupCall();
-      const isDenied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || /denied|permission/i.test(err?.message || '');
-      setCallError(
-        isDenied
-          ? 'Microphone permission denied. Allow Microphone in Phone Settings → Apps → Chrome / Convo → Permissions (or browser site settings).'
-          : err?.message || 'Unable to accept call'
-      );
-    }
-  };
-
-  const hangupVoiceCall = async () => {
-    const curr = callStateRef.current;
-    if (curr) {
-      await sendCallSignal({
-        type: curr.status === 'ringing' ? 'reject' : 'hangup',
-        targetUserId: curr.peerId,
-        callId: curr.callId,
-      }).catch(() => {});
-    }
-    cleanupCall();
-  };
-
-  const toggleCallMute = () => {
-    const nextMuted = !callMuted;
-    setCallMuted(nextMuted);
-    if (localStreamRef.current) {
-      localStreamRef.current.getAudioTracks().forEach((t) => {
-        t.enabled = !nextMuted;
-      });
-    }
-  };
-
-  const handleCallSignalRef = useRef(null);
-  handleCallSignalRef.current = async (payload) => {
-    const { id: signalId, callId, type, fromUserId, fromDisplayName, sdp, candidate, e2eePubKey, e2eeInsertable } = payload || {};
-    if (!callId || !type || !fromUserId) return;
-    if (signalId) {
-      if (processedCallSignalsRef.current.has(signalId)) return;
-      processedCallSignalsRef.current.add(signalId);
-      if (processedCallSignalsRef.current.size > 200) {
-        const first = processedCallSignalsRef.current.values().next().value;
-        processedCallSignalsRef.current.delete(first);
-      }
-    }
-
-    if (type === 'offer') {
-      if (callStateRef.current) {
-        if (callStateRef.current.callId !== callId) {
-          sendCallSignal({ type: 'busy', targetUserId: fromUserId, callId }).catch(() => {});
-        }
-        return;
-      }
-      const nextState = {
-        callId,
-        peerId: fromUserId,
-        peerName: fromDisplayName || fromUserId,
-        status: 'ringing',
-        offerSdp: sdp,
-        peerPubKey: e2eePubKey || null,
-        peerInsertable: Boolean(e2eeInsertable),
-      };
-      callStateRef.current = nextState;
-      setCallState(nextState);
-      return;
-    }
-
-    const curr = callStateRef.current;
-    if (!curr || curr.callId !== callId) return;
-
-    if (type === 'answer') {
-      try {
-        if (e2eeInsertable && supportsEncodedAudioE2EE() && callKeyPairRef.current?.privateKey && e2eePubKey) {
-          callAesKeyRef.current = await deriveCallAesKey(callKeyPairRef.current.privateKey, e2eePubKey).catch(() => null);
-        } else {
-          callAesKeyRef.current = null;
-        }
-        if (pcRef.current && sdp) {
-          await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
-          for (const cand of pendingIceRef.current) {
-            await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-          }
-          pendingIceRef.current = [];
-        }
-        setCallState((prev) => (prev && prev.callId === callId ? { ...prev, status: 'connecting' } : prev));
-      } catch {
-        cleanupCall();
-      }
-      return;
-    }
-
-    if (type === 'ice' && candidate) {
-      if (pcRef.current?.remoteDescription) {
-        await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
-      } else {
-        pendingIceRef.current.push(candidate);
-      }
-      return;
-    }
-
-    if (type === 'hangup' || type === 'reject' || type === 'busy') {
-      cleanupCall();
-    }
   };
 
   const handleSelectTarget = (type, id) => {
@@ -2423,123 +2039,16 @@ export default function HomePage() {
         </div>
 
         <div className="sidebar-scroll">
-          <div className="sidebar-tabs" role="tablist" aria-label="Workspace sections">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sidebarTab === 'chats'}
-              className={`sidebar-tab-btn${sidebarTab === 'chats' ? ' active' : ''}`}
-              onClick={() => setSidebarTab('chats')}
-            >
-              Chats
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sidebarTab === 'calls'}
-              className={`sidebar-tab-btn${sidebarTab === 'calls' ? ' active' : ''}`}
-              onClick={() => setSidebarTab('calls')}
-            >
-              Calls
-            </button>
-          </div>
-
           <div className="sidebar-search-wrap">
             <input
               type="search"
               className="sidebar-search-input"
-              placeholder={sidebarTab === 'calls' ? 'Search call history...' : 'Search chats...'}
+              placeholder="Search chats..."
               value={sidebarQuery}
               onChange={(e) => setSidebarQuery(e.target.value)}
-              aria-label={sidebarTab === 'calls' ? 'Search call history' : 'Search chats'}
+              aria-label="Search chats"
             />
           </div>
-
-          {sidebarTab === 'calls' ? (
-            <div className="nav-list">
-              {callHistoryLoading && callHistory.length === 0 ? (
-                <div className="nav-empty-state">Loading call history...</div>
-              ) : (() => {
-                const filteredCalls = sidebarNeedle
-                  ? callHistory.filter(
-                      (c) =>
-                        String(c.peerName || '').toLowerCase().includes(sidebarNeedle) ||
-                        String(c.peerId || '').toLowerCase().includes(sidebarNeedle)
-                    )
-                  : callHistory;
-                if (filteredCalls.length === 0) {
-                  return (
-                    <div className="nav-empty-state">
-                      {sidebarNeedle ? 'No matching calls' : 'No calls yet'}
-                    </div>
-                  );
-                }
-                return filteredCalls.map((c) => {
-                  const peerObj = peers.find((p) => p.userId.toLowerCase() === String(c.peerId || '').toLowerCase());
-                  const isMissedOrDeclined = c.status === 'missed' || c.status === 'declined';
-                  const statusText =
-                    c.status === 'missed'
-                      ? c.direction === 'incoming'
-                        ? 'Missed'
-                        : 'No answer'
-                      : c.status === 'declined'
-                      ? 'Declined'
-                      : c.status === 'ended' && c.durationSeconds > 0
-                      ? `${c.direction === 'outgoing' ? 'Outgoing' : 'Incoming'} · ${formatCallDuration(c.durationSeconds)}`
-                      : c.direction === 'outgoing'
-                      ? 'Outgoing'
-                      : 'Incoming';
-                  const time = formatSidebarTime(c.startedAt);
-                  return (
-                    <div key={c.id} className="call-history-row">
-                      <button
-                        type="button"
-                        className="call-history-main"
-                        onClick={() => handleSelectTarget('dm', c.peerId)}
-                      >
-                        <span className="nav-avatar-wrap">
-                          <Avatar
-                            name={c.peerName}
-                            colorId={c.peerId}
-                            className="nav-avatar"
-                          />
-                          <span
-                            className={`avatar-online-dot${peerObj?.online ? ' online' : ''}`}
-                            aria-label={peerObj?.online ? 'Online' : 'Offline'}
-                          />
-                        </span>
-                        <div className="nav-item-body">
-                          <div className="nav-item-top">
-                            <span className="nav-item-label">{c.peerName}</span>
-                            {time ? <span className="nav-item-time">{time}</span> : null}
-                          </div>
-                          <div className="nav-item-bottom">
-                            <span className={`nav-item-preview${isMissedOrDeclined ? ' call-missed' : ''}`}>
-                              {c.direction === 'outgoing' ? '↗ ' : '↙ '}
-                              {statusText}
-                            </span>
-                          </div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-circle-btn call-history-btn"
-                        disabled={Boolean(callState)}
-                        onClick={() => startVoiceCall({ userId: c.peerId, displayName: c.peerName })}
-                        aria-label={`Call ${c.peerName}`}
-                        title={`Call ${c.peerName}`}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-                        </svg>
-                      </button>
-                    </div>
-                  );
-                });
-              })()}
-            </div>
-          ) : (
-            <>
 
           <button
             type="button"
@@ -2669,8 +2178,6 @@ export default function HomePage() {
               })
             )}
           </div>
-            </>
-          )}
         </div>
 
         <div className="sidebar-footer">
@@ -2720,17 +2227,6 @@ export default function HomePage() {
             </button>
             {userMenuOpen ? (
               <div className="popover-menu popover-up" role="menu">
-                <button
-                  type="button"
-                  className="popover-menu-item"
-                  role="menuitem"
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    requestMicrophoneAccess();
-                  }}
-                >
-                  Enable microphone
-                </button>
                 {installPrompt ? (
                   <button
                     type="button"
@@ -2860,20 +2356,6 @@ export default function HomePage() {
           </div>
 
           <div className="chat-header-actions">
-            {activePeer ? (
-              <button
-                type="button"
-                className="icon-circle-btn"
-                disabled={Boolean(callState)}
-                onClick={() => startVoiceCall(activePeer)}
-                aria-label="Start encrypted voice call"
-                title="Voice call"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-                </svg>
-              </button>
-            ) : null}
             {activeTarget ? (
               <button
                 type="button"
@@ -3435,147 +2917,6 @@ export default function HomePage() {
           )}
         </div>
       </main>
-
-      <audio ref={remoteAudioRef} autoPlay playsInline muted={callSpeakerMuted} style={{ display: 'none' }} />
-
-      {!callState && callError ? (
-        <div className="voice-call-overlay" role="alert">
-          <div className="voice-call-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span className="voice-call-error">{callError}</span>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCallError('')}>
-              Dismiss
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {callState ? (
-        <div className="voice-call-overlay" role="dialog" aria-label="Voice call">
-          <div className="voice-call-card">
-            <div className="voice-call-info">
-              <Avatar
-                name={callState.peerName}
-                colorId={callState.peerId}
-                className="header-avatar"
-              />
-              <div style={{ minWidth: 0 }}>
-                <div className="voice-call-name">{callState.peerName}</div>
-                <div className="voice-call-meta">
-                  <span className="voice-call-e2ee" title="End-to-end encrypted audio">
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <rect x="3" y="11" width="18" height="11" rx="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </svg>
-                    <span>E2EE</span>
-                  </span>
-                  <span>·</span>
-                  <span>
-                    {callState.status === 'ringing'
-                      ? 'Incoming voice call...'
-                      : callState.status === 'calling'
-                      ? 'Calling...'
-                      : callState.status === 'connecting'
-                      ? 'Connecting...'
-                      : formatCallDuration(callElapsed)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {callError ? <div className="voice-call-error">{callError}</div> : null}
-
-            <div className="voice-call-actions">
-              {callState.status === 'ringing' ? (
-                <>
-                  <button
-                    type="button"
-                    className="voice-call-btn accept"
-                    onClick={acceptVoiceCall}
-                    aria-label="Accept voice call"
-                    title="Accept"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    className="voice-call-btn hangup"
-                    onClick={hangupVoiceCall}
-                    aria-label="Decline voice call"
-                    title="Decline"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
-                      <line x1="22" y1="2" x2="2" y2="22" />
-                    </svg>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className={`voice-call-btn${callMuted ? ' active' : ''}`}
-                    onClick={toggleCallMute}
-                    aria-label={callMuted ? 'Unmute microphone' : 'Mute microphone'}
-                    title={callMuted ? 'Unmute' : 'Mute'}
-                  >
-                    {callMuted ? (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <line x1="2" y1="2" x2="22" y2="22" />
-                        <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" />
-                        <path d="M5 10v2a7 7 0 0 0 12 5" />
-                        <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
-                        <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
-                        <line x1="12" y1="19" x2="12" y2="22" />
-                      </svg>
-                    ) : (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="9" y="2" width="6" height="11" rx="3" />
-                        <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
-                        <line x1="12" y1="19" x2="12" y2="22" />
-                      </svg>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className={`voice-call-btn${callSpeakerMuted ? ' active' : ''}`}
-                    onClick={() => setCallSpeakerMuted((v) => !v)}
-                    aria-label={callSpeakerMuted ? 'Unmute speaker' : 'Mute speaker'}
-                    title={callSpeakerMuted ? 'Speaker off' : 'Speaker on'}
-                  >
-                    {callSpeakerMuted ? (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                        <line x1="23" y1="9" x2="17" y2="15" />
-                        <line x1="17" y1="9" x2="23" y2="15" />
-                      </svg>
-                    ) : (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                      </svg>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="voice-call-btn hangup"
-                    onClick={hangupVoiceCall}
-                    aria-label="Hang up"
-                    title="Hang up"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
-                      <line x1="22" y1="2" x2="2" y2="22" />
-                    </svg>
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {createGroupOpen ? (
         <div
