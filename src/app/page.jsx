@@ -176,6 +176,7 @@ export default function HomePage() {
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
   const [groupInvites, setGroupInvites] = useState([]);
+  const [announcement, setAnnouncement] = useState(null);
   const [realtimeInfo, setRealtimeInfo] = useState({ enabled: false, userChannel: null });
   const [reconnecting, setReconnecting] = useState(false);
   // activeTarget: { type: 'dm' | 'group', id: string } | null
@@ -529,6 +530,7 @@ export default function HomePage() {
     setUsers(data.users);
     setGroups(data.groups || []);
     setGroupInvites(data.groupInvites || []);
+    setAnnouncement(data.announcement || null);
     if (data.realtime) {
       setRealtimeInfo(data.realtime);
     }
@@ -2647,6 +2649,15 @@ export default function HomePage() {
         </header>
 
         <div className="chat-card">
+          {announcement && activeTarget?.type === 'dm' ? (
+            <div className="announcement-banner" role="status" aria-label="Admin announcement">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                <path d="m3 11 18-5v12L3 14v-3z" />
+                <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+              </svg>
+              <span className="announcement-banner-text">{announcement.message}</span>
+            </div>
+          ) : null}
           {chatSearchOpen && activeTarget ? (
             <div className="chat-search-panel">
               <div className="chat-search-bar">
