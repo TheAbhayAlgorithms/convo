@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import webPush from 'web-push';
+import { generateVAPIDKeys, sendNotification, setVapidDetails } from 'web-push';
 
 const VAPID_FILE = process.env.VERCEL
   ? path.join('/tmp', 'sendit-data', 'vapid.json')
@@ -31,7 +31,7 @@ export function getVapidConfig() {
     // Regenerate below
   }
 
-  const generated = webPush.generateVAPIDKeys();
+  const generated = generateVAPIDKeys();
   globalThis.__convoVapidKeys = generated;
   try {
     fs.mkdirSync(path.dirname(VAPID_FILE), { recursive: true });
@@ -56,13 +56,13 @@ export async function sendWebPushToUsers(db, userIds, payload) {
   );
   if (!subs || subs.length === 0) return;
 
-  webPush.setVapidDetails(subject, publicKey, privateKey);
+  setVapidDetails(subject, publicKey, privateKey);
   const body = JSON.stringify(payload);
 
   await Promise.all(
     subs.map(async (sub) => {
       try {
-        await webPush.sendNotification(
+        await sendNotification(
           {
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },

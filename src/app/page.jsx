@@ -15,6 +15,17 @@ import { readAndMigrateStorage } from '../lib/storage.js';
 const SIDEBAR_CACHE_KEY = 'convo_sidebar_cache_v1';
 const LEGACY_SIDEBAR_CACHE_KEY = 'sendit_sidebar_cache_v1';
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 function mergeAndSortMessages(prev, incoming, replaceTempId = null) {
   const byNumericId = new Map();
   const temps = [];
@@ -371,6 +382,46 @@ export default function HomePage() {
     };
   }, []);
 
+  const ensurePushSubscription = useCallback(async () => {
+    if (
+      typeof window === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window) ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted'
+    ) {
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg?.pushManager) return;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const { publicKey } = await api('/api/chat/push');
+        if (!publicKey) return;
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+      }
+      const json = sub.toJSON();
+      if (json?.endpoint && json?.keys?.p256dh && json?.keys?.auth) {
+        await api('/api/chat/push', {
+          method: 'POST',
+          body: JSON.stringify(json),
+        });
+      }
+    } catch {
+      // Ignore push subscription failures (e.g. unsupported browser/private mode)
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.userId && notifStatus === 'granted') {
+      ensurePushSubscription();
+    }
+  }, [user?.userId, notifStatus, ensurePushSubscription]);
+
   const requestNotifications = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setNotifStatus('unsupported');
@@ -379,6 +430,9 @@ export default function HomePage() {
     try {
       const perm = await Notification.requestPermission();
       setNotifStatus(perm);
+      if (perm === 'granted') {
+        await ensurePushSubscription();
+      }
     } catch {
       setNotifStatus('denied');
     }
