@@ -605,13 +605,9 @@ export default function HomePage() {
     }
     setUnreadMap(nextUnread);
 
-    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 767;
     setActiveTarget((prev) => {
       if (prev?.type === 'group' && acceptedGroups.some((g) => g.id === prev.id)) return prev;
       if (prev?.type === 'dm' && peers.some((p) => p.userId === prev.id)) return prev;
-      if (isMobile) return null;
-      if (acceptedGroups.length > 0) return { type: 'group', id: acceptedGroups[0].id };
-      if (peers.length > 0) return { type: 'dm', id: peers[0].userId };
       return null;
     });
     return data;
@@ -2349,8 +2345,8 @@ export default function HomePage() {
               </button>
             ) : (
               <div>
-                <div className="chat-title">No chats yet</div>
-                <div className="chat-subtitle">Create a group or select a user</div>
+                <div className="chat-title">Convo</div>
+                <div className="chat-subtitle">Select a chat or group to start messaging</div>
               </div>
             )}
           </div>
@@ -2455,7 +2451,7 @@ export default function HomePage() {
               <div className="loading-older-pill">Loading older messages...</div>
             ) : null}
             {!activeTarget ? (
-              <div className="empty-state">No groups or users available to chat with yet.</div>
+              <div className="empty-state">Select a chat or group to view messages.</div>
             ) : loadingMessages && messages.length === 0 ? (
               <div className="msg-skeleton-list" aria-busy="true" aria-label="Loading messages">
                 <div className="skeleton skeleton-bubble" />
@@ -2572,7 +2568,7 @@ export default function HomePage() {
             ) : null}
           </div>
 
-          {activeGroup?.myStatus === 'removed' ? (
+          {!activeTarget ? null : activeGroup?.myStatus === 'removed' ? (
             <div
               style={{
                 padding: '14px 16px',
