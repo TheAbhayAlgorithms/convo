@@ -1892,9 +1892,6 @@ export default function HomePage() {
                       setLoginError('');
                       setPinStatus('idle');
                       lastLoginAttemptRef.current = '';
-                      if (val.length === 6 && userIdInput.trim() && !submitting) {
-                        performLogin(userIdInput, val);
-                      }
                     }}
                     invalid={Boolean(loginError) || pinStatus === 'error'}
                     shakeKey={shakeKey}
