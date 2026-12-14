@@ -4896,3 +4896,67 @@ select:focus-visible,
   min-width: 0;
   word-break: break-word;
 }
+
+/* ---------- Sidebar Tabs & Call History ---------- */
+.sidebar-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.sidebar-tab-btn {
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.sidebar-tab-btn.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.call-history-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.call-history-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 6px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.call-history-btn {
+  flex-shrink: 0;
+  color: var(--emerald-text, #34d399);
+}
+
+.nav-item-preview.call-missed {
+  color: var(--danger-text);
+}

@@ -257,6 +257,9 @@ export default function HomePage() {
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const highlightTimerRef = useRef(null);
   const [sidebarQuery, setSidebarQuery] = useState('');
+  const [sidebarTab, setSidebarTab] = useState('chats'); // 'chats' | 'calls'
+  const [callHistory, setCallHistory] = useState([]);
+  const [callHistoryLoading, setCallHistoryLoading] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatSearchResults, setChatSearchResults] = useState([]);
@@ -1255,6 +1258,24 @@ export default function HomePage() {
     cleanupCall();
   };
 
+  const loadCallHistory = useCallback(async () => {
+    setCallHistoryLoading(true);
+    try {
+      const data = await api('/api/chat/calls');
+      setCallHistory(data.calls || []);
+    } catch {
+      // Ignore transient history load errors
+    } finally {
+      setCallHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.userId && sidebarTab === 'calls') {
+      loadCallHistory();
+    }
+  }, [user?.userId, sidebarTab, loadCallHistory]);
+
   const cleanupCall = useCallback(() => {
     try {
       pcRef.current?.close();
@@ -1278,7 +1299,10 @@ export default function HomePage() {
     setCallSpeakerMuted(false);
     setCallElapsed(0);
     setCallError('');
-  }, []);
+    if (sidebarTab === 'calls') {
+      loadCallHistory();
+    }
+  }, [sidebarTab, loadCallHistory]);
 
   useEffect(() => {
     if (callState?.status !== 'connected') {
@@ -2372,16 +2396,123 @@ export default function HomePage() {
         </div>
 
         <div className="sidebar-scroll">
+          <div className="sidebar-tabs" role="tablist" aria-label="Workspace sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === 'chats'}
+              className={`sidebar-tab-btn${sidebarTab === 'chats' ? ' active' : ''}`}
+              onClick={() => setSidebarTab('chats')}
+            >
+              Chats
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === 'calls'}
+              className={`sidebar-tab-btn${sidebarTab === 'calls' ? ' active' : ''}`}
+              onClick={() => setSidebarTab('calls')}
+            >
+              Calls
+            </button>
+          </div>
+
           <div className="sidebar-search-wrap">
             <input
               type="search"
               className="sidebar-search-input"
-              placeholder="Search chats..."
+              placeholder={sidebarTab === 'calls' ? 'Search call history...' : 'Search chats...'}
               value={sidebarQuery}
               onChange={(e) => setSidebarQuery(e.target.value)}
-              aria-label="Search chats"
+              aria-label={sidebarTab === 'calls' ? 'Search call history' : 'Search chats'}
             />
           </div>
+
+          {sidebarTab === 'calls' ? (
+            <div className="nav-list">
+              {callHistoryLoading && callHistory.length === 0 ? (
+                <div className="nav-empty-state">Loading call history...</div>
+              ) : (() => {
+                const filteredCalls = sidebarNeedle
+                  ? callHistory.filter(
+                      (c) =>
+                        String(c.peerName || '').toLowerCase().includes(sidebarNeedle) ||
+                        String(c.peerId || '').toLowerCase().includes(sidebarNeedle)
+                    )
+                  : callHistory;
+                if (filteredCalls.length === 0) {
+                  return (
+                    <div className="nav-empty-state">
+                      {sidebarNeedle ? 'No matching calls' : 'No calls yet'}
+                    </div>
+                  );
+                }
+                return filteredCalls.map((c) => {
+                  const peerObj = peers.find((p) => p.userId.toLowerCase() === String(c.peerId || '').toLowerCase());
+                  const isMissedOrDeclined = c.status === 'missed' || c.status === 'declined';
+                  const statusText =
+                    c.status === 'missed'
+                      ? c.direction === 'incoming'
+                        ? 'Missed'
+                        : 'No answer'
+                      : c.status === 'declined'
+                      ? 'Declined'
+                      : c.status === 'ended' && c.durationSeconds > 0
+                      ? `${c.direction === 'outgoing' ? 'Outgoing' : 'Incoming'} · ${formatCallDuration(c.durationSeconds)}`
+                      : c.direction === 'outgoing'
+                      ? 'Outgoing'
+                      : 'Incoming';
+                  const time = formatSidebarTime(c.startedAt);
+                  return (
+                    <div key={c.id} className="call-history-row">
+                      <button
+                        type="button"
+                        className="call-history-main"
+                        onClick={() => handleSelectTarget('dm', c.peerId)}
+                      >
+                        <span className="nav-avatar-wrap">
+                          <Avatar
+                            name={c.peerName}
+                            colorId={c.peerId}
+                            className="nav-avatar"
+                          />
+                          <span
+                            className={`avatar-online-dot${peerObj?.online ? ' online' : ''}`}
+                            aria-label={peerObj?.online ? 'Online' : 'Offline'}
+                          />
+                        </span>
+                        <div className="nav-item-body">
+                          <div className="nav-item-top">
+                            <span className="nav-item-label">{c.peerName}</span>
+                            {time ? <span className="nav-item-time">{time}</span> : null}
+                          </div>
+                          <div className="nav-item-bottom">
+                            <span className={`nav-item-preview${isMissedOrDeclined ? ' call-missed' : ''}`}>
+                              {c.direction === 'outgoing' ? '↗ ' : '↙ '}
+                              {statusText}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-circle-btn call-history-btn"
+                        disabled={Boolean(callState)}
+                        onClick={() => startVoiceCall({ userId: c.peerId, displayName: c.peerName })}
+                        aria-label={`Call ${c.peerName}`}
+                        title={`Call ${c.peerName}`}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+                        </svg>
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          ) : (
+            <>
 
           <button
             type="button"
@@ -2511,6 +2642,8 @@ export default function HomePage() {
               })
             )}
           </div>
+            </>
+          )}
         </div>
 
         <div className="sidebar-footer">
