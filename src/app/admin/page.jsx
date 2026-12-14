@@ -265,7 +265,7 @@ export default function AdminPage() {
               id="new-user-id"
               className="input mono"
               type="text"
-              placeholder="Auto: USR-XXXX"
+              placeholder="Auto: USRXXXX"
               value={customUserId}
               onChange={(e) => setCustomUserId(e.target.value)}
             />

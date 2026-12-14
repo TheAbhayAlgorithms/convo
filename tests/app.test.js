@@ -27,7 +27,7 @@ describe('SendIt Next.js core auth & database', () => {
 
   it('creates invite-only users with unique IDs & PINs, verifies login, and handles messages & revocation', async () => {
     const userId = await generateUserId(db);
-    assert.match(userId, /^USR-\d{4}$/);
+    assert.match(userId, /^USR\d{4}$/);
 
     const pin = generatePin(6);
     assert.match(pin, /^\d{6}$/);

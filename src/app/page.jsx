@@ -1831,7 +1831,7 @@ export default function HomePage() {
                   type="text"
                   autoComplete="username"
                   aria-label="User ID"
-                  placeholder="USR-1234"
+                  placeholder="USR1234"
                   autoCapitalize="characters"
                   spellCheck={false}
                   value={userIdInput}

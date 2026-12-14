@@ -23,10 +23,10 @@ export function verifyPin(pin, salt, expectedHash) {
 export async function generateUserId(db) {
   for (let i = 0; i < 20; i++) {
     const num = crypto.randomInt(1000, 9999);
-    const candidate = `USR-${num}`;
+    const candidate = `USR${num}`;
     if (!(await db.get('SELECT 1 FROM users WHERE user_id = ?', [candidate]))) return candidate;
   }
-  return `USR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  return `USR${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 }
 
 export function generatePin(length = 6) {
