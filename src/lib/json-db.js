@@ -38,6 +38,7 @@ export function createJsonDatabase(dbPath) {
     groups: [],
     group_members: [],
     push_subscriptions: [],
+    announcements: [],
     conversation_reads: [],
     typing_status: [],
     attachments: [],
@@ -206,6 +207,10 @@ export function createJsonDatabase(dbPath) {
           }
           if (sql.includes('FROM push_subscriptions WHERE user_id = ?')) {
             return (state.push_subscriptions || []).filter((s) => eqNoCase(s.user_id, args[0]));
+          }
+          if (sql.includes('FROM announcements ORDER BY id DESC LIMIT 1')) {
+            const list = state.announcements || [];
+            return list[list.length - 1];
           }
           if (sql.startsWith('SELECT message_id, user_id, emoji FROM message_reactions WHERE message_id IN')) {
             const ids = new Set(args.map((id) => Number(id)));
@@ -716,6 +721,19 @@ export function createJsonDatabase(dbPath) {
             );
             persist();
             return { changes: 1 };
+          }
+          if (sql.startsWith('DELETE FROM announcements')) {
+            state.announcements = [];
+            persist();
+            return { changes: 1 };
+          }
+          if (sql.startsWith('INSERT INTO announcements')) {
+            const [message, created_at] = args;
+            state.announcements = state.announcements || [];
+            const id = (state.announcements[state.announcements.length - 1]?.id || 0) + 1;
+            state.announcements.push({ id, message, created_at });
+            persist();
+            return { changes: 1, lastInsertRowid: id };
           }
           if (sql.startsWith('DELETE FROM typing_status WHERE conversation_key = ?')) {
             state.typing_status = state.typing_status.filter(

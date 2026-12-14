@@ -191,6 +191,12 @@ function createPostgresAdapter(connectionString) {
             created_at TEXT NOT NULL
           );
           CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(LOWER(user_id));
+
+          CREATE TABLE IF NOT EXISTS announcements (
+            id SERIAL PRIMARY KEY,
+            message TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          );
         `);
       })();
     }
@@ -397,6 +403,12 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
       FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id);
+
+    CREATE TABLE IF NOT EXISTS announcements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      message TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all();

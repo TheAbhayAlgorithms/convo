@@ -1207,6 +1207,267 @@ export default function HomePage() {
     setActiveTarget(null);
     setRealtimeInfo({ enabled: false, userChannel: null });
     setLoginError('');
+    cleanupCall();
+  };
+
+  const cleanupCall = useCallback(() => {
+    try {
+      pcRef.current?.close();
+    } catch {}
+    pcRef.current = null;
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+      localStreamRef.current = null;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
+    }
+    callAesKeyRef.current = null;
+    callKeyPairRef.current = null;
+    pendingIceRef.current = [];
+    callStateRef.current = null;
+    setCallState(null);
+    setCallMuted(false);
+    setCallSpeakerMuted(false);
+    setCallElapsed(0);
+    setCallError('');
+  }, []);
+
+  useEffect(() => {
+    if (callState?.status !== 'connected') {
+      setCallElapsed(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setCallElapsed((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [callState?.status]);
+
+  const sendCallSignal = useCallback(async (payload) => {
+    await api('/api/chat/call', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }, []);
+
+  const createPeerConnection = useCallback(
+    (peerId, callId) => {
+      const useInsertable = supportsEncodedAudioE2EE();
+      const pc = new RTCPeerConnection({
+        iceServers: CALL_ICE_SERVERS,
+        ...(useInsertable ? { encodedInsertableStreams: true } : {}),
+      });
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          sendCallSignal({
+            type: 'ice',
+            targetUserId: peerId,
+            callId,
+            candidate: e.candidate.toJSON(),
+          }).catch(() => {});
+        }
+      };
+      pc.ontrack = (e) => {
+        if (e.receiver) {
+          attachReceiverE2EE(e.receiver, () => callAesKeyRef.current);
+        }
+        if (remoteAudioRef.current && e.streams?.[0]) {
+          remoteAudioRef.current.srcObject = e.streams[0];
+          remoteAudioRef.current.play?.().catch(() => {});
+        }
+      };
+      pc.onconnectionstatechange = () => {
+        const st = pc.connectionState;
+        if (st === 'connected') {
+          setCallState((prev) => (prev && prev.callId === callId ? { ...prev, status: 'connected' } : prev));
+        } else if (st === 'failed' || st === 'closed') {
+          if (callStateRef.current?.callId === callId) cleanupCall();
+        }
+      };
+      pcRef.current = pc;
+      return pc;
+    },
+    [cleanupCall, sendCallSignal]
+  );
+
+  const startVoiceCall = async (peer) => {
+    if (!peer || callStateRef.current) return;
+    setCallError('');
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setCallError('Microphone is not supported in this browser.');
+      return;
+    }
+    const callId = `CALL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const nextState = {
+      callId,
+      peerId: peer.userId,
+      peerName: peer.displayName,
+      status: 'calling',
+    };
+    callStateRef.current = nextState;
+    setCallState(nextState);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (!callStateRef.current || callStateRef.current.callId !== callId) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      localStreamRef.current = stream;
+      const keyPair = await generateCallE2eeKeyPair().catch(() => null);
+      callKeyPairRef.current = keyPair;
+
+      const pc = createPeerConnection(peer.userId, callId);
+      for (const track of stream.getAudioTracks()) {
+        const sender = pc.addTrack(track, stream);
+        attachSenderE2EE(sender, () => callAesKeyRef.current);
+      }
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendCallSignal({
+        type: 'offer',
+        targetUserId: peer.userId,
+        callId,
+        sdp: pc.localDescription,
+        e2eePubKey: keyPair?.publicJwk || null,
+      });
+    } catch (err) {
+      cleanupCall();
+      setCallError(err?.message || 'Unable to start voice call');
+    }
+  };
+
+  const acceptVoiceCall = async () => {
+    const curr = callStateRef.current;
+    if (!curr || curr.status !== 'ringing') return;
+    setCallError('');
+    setCallState((prev) => (prev ? { ...prev, status: 'connecting' } : prev));
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      localStreamRef.current = stream;
+
+      const keyPair = await generateCallE2eeKeyPair().catch(() => null);
+      callKeyPairRef.current = keyPair;
+      if (keyPair?.privateKey && curr.peerPubKey) {
+        callAesKeyRef.current = await deriveCallAesKey(keyPair.privateKey, curr.peerPubKey).catch(() => null);
+      }
+
+      const pc = createPeerConnection(curr.peerId, curr.callId);
+      for (const track of stream.getAudioTracks()) {
+        const sender = pc.addTrack(track, stream);
+        attachSenderE2EE(sender, () => callAesKeyRef.current);
+      }
+
+      await pc.setRemoteDescription(new RTCSessionDescription(curr.offerSdp));
+      for (const cand of pendingIceRef.current) {
+        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+      }
+      pendingIceRef.current = [];
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await sendCallSignal({
+        type: 'answer',
+        targetUserId: curr.peerId,
+        callId: curr.callId,
+        sdp: pc.localDescription,
+        e2eePubKey: keyPair?.publicJwk || null,
+      });
+    } catch (err) {
+      await sendCallSignal({
+        type: 'reject',
+        targetUserId: curr.peerId,
+        callId: curr.callId,
+      }).catch(() => {});
+      cleanupCall();
+      setCallError(err?.message || 'Unable to accept call');
+    }
+  };
+
+  const hangupVoiceCall = async () => {
+    const curr = callStateRef.current;
+    if (curr) {
+      await sendCallSignal({
+        type: curr.status === 'ringing' ? 'reject' : 'hangup',
+        targetUserId: curr.peerId,
+        callId: curr.callId,
+      }).catch(() => {});
+    }
+    cleanupCall();
+  };
+
+  const toggleCallMute = () => {
+    const nextMuted = !callMuted;
+    setCallMuted(nextMuted);
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach((t) => {
+        t.enabled = !nextMuted;
+      });
+    }
+  };
+
+  const handleCallSignalRef = useRef(null);
+  handleCallSignalRef.current = async (payload) => {
+    const { callId, type, fromUserId, fromDisplayName, sdp, candidate, e2eePubKey } = payload || {};
+    if (!callId || !type || !fromUserId) return;
+
+    if (type === 'offer') {
+      if (callStateRef.current) {
+        sendCallSignal({ type: 'busy', targetUserId: fromUserId, callId }).catch(() => {});
+        return;
+      }
+      const nextState = {
+        callId,
+        peerId: fromUserId,
+        peerName: fromDisplayName || fromUserId,
+        status: 'ringing',
+        offerSdp: sdp,
+        peerPubKey: e2eePubKey || null,
+      };
+      callStateRef.current = nextState;
+      setCallState(nextState);
+      return;
+    }
+
+    const curr = callStateRef.current;
+    if (!curr || curr.callId !== callId) return;
+
+    if (type === 'answer') {
+      try {
+        if (callKeyPairRef.current?.privateKey && e2eePubKey) {
+          callAesKeyRef.current = await deriveCallAesKey(callKeyPairRef.current.privateKey, e2eePubKey).catch(() => null);
+        }
+        if (pcRef.current && sdp) {
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
+          for (const cand of pendingIceRef.current) {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+        }
+        setCallState((prev) => (prev && prev.callId === callId ? { ...prev, status: 'connecting' } : prev));
+      } catch {
+        cleanupCall();
+      }
+      return;
+    }
+
+    if (type === 'ice' && candidate) {
+      if (pcRef.current?.remoteDescription) {
+        await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+      } else {
+        pendingIceRef.current.push(candidate);
+      }
+      return;
+    }
+
+    if (type === 'hangup' || type === 'reject' || type === 'busy') {
+      cleanupCall();
+    }
   };
 
   const handleSelectTarget = (type, id) => {
