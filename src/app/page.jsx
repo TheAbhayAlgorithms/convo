@@ -186,6 +186,7 @@ export default function HomePage() {
   const [addMemberIds, setAddMemberIds] = useState([]);
 
   // Login form state
+  const [loginStep, setLoginStep] = useState('welcome'); // 'welcome' | 'credentials'
   const [userIdInput, setUserIdInput] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [pinStatus, setPinStatus] = useState('idle'); // 'idle' | 'verifying' | 'success' | 'error'
@@ -1796,82 +1797,126 @@ export default function HomePage() {
           <ThemeToggle />
         </div>
 
-        <div className="auth-split">
-          <div className="auth-showcase auth-showcase-card" aria-hidden="true">
-            <div className="auth-showcase-top">
-              <BrandLogo variant="horizontal" markSize={34} wordmarkWidth={96} />
-            </div>
-
-            <div className="auth-headline-block">
-              <h2 className="auth-headline">Private chats, zero noise.</h2>
-              <p className="auth-lead">
-                Real-time 1-on-1 messages and invite-only groups with read receipts, reactions, and media sharing.
-              </p>
-            </div>
-
-            <LoginMotionStage />
-          </div>
-
-          <div className="auth-card auth-card-modern">
-            <div className="auth-showcase-top">
-              <BrandLogo variant="horizontal" markSize={34} wordmarkWidth={96} />
-            </div>
-
-            <div className="auth-card-head">
-              <h1 className="auth-headline">Welcome back</h1>
-            </div>
-
-            {loginError ? <div className="alert alert-error">{loginError}</div> : null}
-
-            <form className="auth-form auth-form-spaced" onSubmit={handleLogin} autoComplete="off">
-              <div className="field">
-                <input
-                  id="login-userid"
-                  className="auth-pill-input"
-                  type="text"
-                  autoComplete="username"
-                  aria-label="User ID"
-                  placeholder="USR1234"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  value={userIdInput}
-                  onChange={(e) => {
-                    setUserIdInput(e.target.value);
-                    setLoginError('');
-                    setPinStatus('idle');
-                    lastLoginAttemptRef.current = '';
-                  }}
-                  required
-                  autoFocus
-                />
+        <div className="auth-single-stage">
+          {loginStep === 'welcome' ? (
+            <div className="auth-showcase auth-showcase-card auth-step-enter">
+              <div className="auth-showcase-top">
+                <BrandLogo variant="horizontal" markSize={34} wordmarkWidth={96} />
+                <span className="auth-pill">Invite-only</span>
               </div>
 
-              <OtpInput
-                value={pinInput}
-                label=""
-                description=""
-                status={pinStatus}
-                disabled={submitting || pinStatus === 'success'}
-                onChange={(val) => {
-                  setPinInput(val);
-                  setLoginError('');
-                  setPinStatus('idle');
-                  lastLoginAttemptRef.current = '';
-                  if (val.length === 6 && userIdInput.trim() && !submitting) {
-                    performLogin(userIdInput, val);
-                  }
-                }}
-                invalid={Boolean(loginError) || pinStatus === 'error'}
-                shakeKey={shakeKey}
-              />
-            </form>
+              <div className="auth-headline-block">
+                <h1 className="auth-headline">Private chats, zero noise.</h1>
+                <p className="auth-lead">
+                  Real-time 1-on-1 messages and invite-only groups with read receipts, reactions, and media sharing.
+                </p>
+              </div>
 
-            <div className="auth-footer">
-              <span>Invite-only workspace</span>
-              <span aria-hidden="true">·</span>
-              <Link href="/admin">Administrator Console</Link>
+              <LoginMotionStage />
+
+              <button
+                type="button"
+                className="btn btn-primary auth-get-started-btn"
+                onClick={() => setLoginStep('credentials')}
+              >
+                <span>Get Started</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="m12 5 7 7-7 7" />
+                </svg>
+              </button>
             </div>
-          </div>
+          ) : (
+            <div className="auth-card auth-card-modern auth-step-enter">
+              <div className="auth-showcase-top">
+                <button
+                  type="button"
+                  className="auth-back-btn"
+                  onClick={() => {
+                    setLoginStep('welcome');
+                    setLoginError('');
+                    setPinStatus('idle');
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6" />
+                  </svg>
+                  <span>Back</span>
+                </button>
+                <BrandLogo variant="horizontal" markSize={28} wordmarkWidth={80} />
+              </div>
+
+              <div className="auth-card-head">
+                <h1 className="auth-headline" style={{ fontSize: 26 }}>Sign in to Convo</h1>
+                <p className="auth-lead" style={{ fontSize: 13.5 }}>
+                  Enter your User ID and 6-digit PIN to continue.
+                </p>
+              </div>
+
+              {loginError ? <div className="alert alert-error">{loginError}</div> : null}
+
+              <form className="auth-form auth-form-spaced" onSubmit={handleLogin} autoComplete="off">
+                <div className="field">
+                  <label htmlFor="login-userid" className="auth-field-label">User ID</label>
+                  <input
+                    id="login-userid"
+                    className="auth-pill-input"
+                    type="text"
+                    autoComplete="username"
+                    aria-label="User ID"
+                    placeholder="USR1234"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    value={userIdInput}
+                    onChange={(e) => {
+                      setUserIdInput(e.target.value);
+                      setLoginError('');
+                      setPinStatus('idle');
+                      lastLoginAttemptRef.current = '';
+                    }}
+                    required
+                    autoFocus
+                  />
+                </div>
+
+                <div className="field">
+                  <label className="auth-field-label">6-Digit PIN</label>
+                  <OtpInput
+                    value={pinInput}
+                    label=""
+                    description=""
+                    status={pinStatus}
+                    disabled={submitting || pinStatus === 'success'}
+                    onChange={(val) => {
+                      setPinInput(val);
+                      setLoginError('');
+                      setPinStatus('idle');
+                      lastLoginAttemptRef.current = '';
+                      if (val.length === 6 && userIdInput.trim() && !submitting) {
+                        performLogin(userIdInput, val);
+                      }
+                    }}
+                    invalid={Boolean(loginError) || pinStatus === 'error'}
+                    shakeKey={shakeKey}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn btn-primary auth-get-started-btn"
+                  disabled={submitting || !userIdInput.trim() || pinInput.length !== 6}
+                >
+                  {submitting ? 'Signing in...' : 'Sign In'}
+                </button>
+              </form>
+
+              <div className="auth-footer">
+                <span>Invite-only workspace</span>
+                <span aria-hidden="true">·</span>
+                <Link href="/admin">Administrator Console</Link>
+              </div>
+            </div>
+          )}
         </div>
       </section>
     );

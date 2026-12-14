@@ -273,7 +273,7 @@ body {
 .input {
   width: 100%;
   padding: 11px 14px;
-  border-radius: 12px;
+  border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--surface-subtle);
   color: var(--text);
@@ -1053,12 +1053,82 @@ select:focus-visible,
 
 .auth-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 440px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 26px;
   padding: 32px;
   box-shadow: var(--shadow-card);
+}
+
+.auth-single-stage {
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.auth-step-enter {
+  animation: authStepFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes authStepFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.auth-get-started-btn {
+  width: 100%;
+  padding: 13px 20px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 999px;
+  margin-top: 4px;
+}
+
+.auth-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.auth-back-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.auth-field-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.auth-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 22px 0 18px;
 }
 
 /* ---------- Chat-Native Split Login ---------- */
@@ -1093,7 +1163,7 @@ select:focus-visible,
 .auth-showcase-card {
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 22px;
+  border-radius: 26px;
   padding: 30px;
   box-shadow: var(--shadow-card);
 }
@@ -1142,7 +1212,7 @@ select:focus-visible,
 .auth-motion-card {
   background: var(--sidebar);
   border: 1px solid var(--border-strong);
-  border-radius: 20px;
+  border-radius: 22px;
   overflow: hidden;
   box-shadow: var(--shadow-card);
 }
@@ -1831,7 +1901,7 @@ select:focus-visible,
     padding: 14px;
     gap: 14px;
     border: 1px solid var(--border);
-    border-radius: 22px;
+    border-radius: 28px;
     box-shadow: var(--shadow-card);
   }
 
@@ -1891,7 +1961,7 @@ select:focus-visible,
   gap: 12px;
   padding: 10px 12px;
   min-height: 64px;
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text-secondary);
@@ -2047,7 +2117,7 @@ select:focus-visible,
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 24px;
   padding: 22px;
   box-shadow: var(--shadow-card);
   display: flex;
@@ -2079,7 +2149,7 @@ select:focus-visible,
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--surface-subtle);
   cursor: pointer;
@@ -2099,7 +2169,7 @@ select:focus-visible,
 .sidebar-footer {
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--surface);
   display: flex;
   align-items: center;
@@ -2360,8 +2430,8 @@ select:focus-visible,
 .msg-bubble {
   font-family: var(--font-manrope), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   padding: 10px 14px;
-  border-radius: 15px;
-  border-top-left-radius: 5px;
+  border-radius: 20px;
+  border-top-left-radius: 6px;
   background: var(--bubble-in-bg);
   border: 1px solid var(--bubble-in-border);
   color: var(--bubble-in-text);
@@ -2377,8 +2447,8 @@ select:focus-visible,
   background: var(--bubble-out-bg);
   border-color: var(--bubble-out-border);
   color: var(--bubble-out-text);
-  border-top-left-radius: 15px;
-  border-top-right-radius: 5px;
+  border-top-left-radius: 20px;
+  border-top-right-radius: 6px;
 }
 
 .msg-bubble.emoji-only {
