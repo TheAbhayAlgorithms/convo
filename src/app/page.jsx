@@ -1903,10 +1903,10 @@ export default function HomePage() {
     >
       <aside className="sidebar">
         <div className="sidebar-header">
-          <div className="brand" style={{ marginBottom: 0, flex: 1, justifyContent: 'flex-start' }}>
+          <div className="brand" style={{ marginBottom: 0, flex: 1, minWidth: 0, justifyContent: 'flex-start' }}>
             <BrandLogo variant="horizontal" markSize={30} wordmarkWidth={86} />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             {notifStatus === 'default' ? (
               <button
                 type="button"

@@ -27,7 +27,8 @@ export function ThemeToggle() {
       type="button"
       className="theme-toggle"
       onClick={toggle}
-      aria-label="Toggle theme"
+      aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
     >
       <span className="theme-icon">
         {theme === 'dark' ? (
@@ -41,7 +42,6 @@ export function ThemeToggle() {
           </svg>
         )}
       </span>
-      <span className="theme-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
     </button>
   );
 }
